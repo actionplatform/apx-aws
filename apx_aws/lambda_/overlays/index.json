@@ -1,0 +1,14 @@
+{
+  "clouds": [
+    {
+      "id": "aws/lambda",
+      "description": "AWS Lambda + HTTP API Gateway via SAM",
+      "types": [
+        "web"
+      ],
+      "languages": [
+        "python"
+      ]
+    }
+  ]
+}
