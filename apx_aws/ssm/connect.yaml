@@ -1,0 +1,106 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Action Platform secrets - lets the platform keep an organization's secrets in this account's SSM Parameter Store. The platform's OIDC tokens assume one role, limited to the /action-platform/* parameters. IAM only, no code, no AWS key.
+
+Parameters:
+  IssuerUrl:
+    Type: String
+    AllowedPattern: "^https://[^/].*[^/]$"
+    Description: The platform's public url, the OIDC issuer (https://platform.example.com), no trailing slash
+  Organization:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    Description: The organization slug on the platform
+  Organizations:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: More organization slugs on the same platform this account keeps secrets for, comma separated; empty trusts Organization alone
+  OidcProviderArn:
+    Type: String
+    Default: ""
+    Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url, for example the one another Action Platform stack created). Empty creates one.
+
+Conditions:
+  CreateProvider: !Equals [!Ref OidcProviderArn, ""]
+  MoreOrganizations: !Not [!Equals [!Join ["", !Ref Organizations], ""]]
+
+Resources:
+  Provider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: !Ref IssuerUrl
+      ClientIdList:
+        - sts.amazonaws.com
+
+  SecretsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ActionPlatformSecrets
+      Path: /action-platform/
+      Description: Assumed with the platform's OIDC token to read and write the organization's secrets under /action-platform/.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !Sub
+        - |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"Federated": "${ProviderArn}"},
+                "Action": ["sts:AssumeRoleWithWebIdentity", "sts:TagSession"],
+                "Condition": {
+                  "StringEquals": {"${Host}:aud": "sts.amazonaws.com"},
+                  "StringLike": {"${Host}:sub": ["org:${Trusted}:*"]}
+                }
+              }
+            ]
+          }
+        - Host: !Select [1, !Split ["https://", !Ref IssuerUrl]]
+          ProviderArn: !If [CreateProvider, !Ref Provider, !Ref OidcProviderArn]
+          Trusted: !Join
+            - ':*", "org:'
+            - !If
+              - MoreOrganizations
+              - !Split [",", !Join [",", [!Ref Organization, !Join [",", !Ref Organizations]]]]
+              - [!Ref Organization]
+      Tags:
+        - Key: action-platform:managed
+          Value: "true"
+      Policies:
+        - PolicyName: secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: OwnParameters
+                Effect: Allow
+                Action:
+                  - ssm:PutParameter
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                  - ssm:DeleteParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
+              - Sid: DescribeParameters
+                Effect: Allow
+                Action: ssm:DescribeParameters
+                Resource: "*"
+              - Sid: DefaultKeyThroughSsm
+                Effect: Allow
+                Action:
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                Resource: !Sub "arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*"
+                Condition:
+                  StringLike:
+                    kms:ViaService: ssm.*.amazonaws.com
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: alias/aws/ssm
+
+Outputs:
+  TemplateVersion:
+    Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
+    Value: "1"
+  SecretsRoleArn:
+    Description: Paste on the platform - Connect, Secrets, AWS SSM Parameter Store, Role ARN
+    Value: !GetAtt SecretsRole.Arn
