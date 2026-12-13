@@ -5,9 +5,10 @@ from __future__ import annotations
 from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import logger
 
-from apx_aws.lambda_ import shell
-from apx_aws.lambda_.abc import Access, Stack
+from apx_aws.lambda_.abc import Stack
 from apx_aws.lambda_.spec import Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
 
 FAILED_CREATION = ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED")
 DOMAIN_RESOURCES = ("AWS::ApiGatewayV2::DomainName", "AWS::ApiGateway::DomainName")

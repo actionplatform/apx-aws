@@ -12,9 +12,9 @@ from action_platform.core.rollout.support import support
 from action_platform.runtime.logging import capture
 from action_platform.testing.operations import contract_problems
 
-from apx_aws.lambda_ import health, shell
 from apx_aws.lambda_.checks import AliasCheck, RuntimeCheck
 from apx_aws.lambda_.target import LambdaTarget
+from apx_aws.shared import health, shell
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]
@@ -605,7 +605,7 @@ class OperationsTest(unittest.TestCase):
         self.assertIn("AutoPublishAlias: live", template.read_text())
 
     def test_the_connect_stack_may_read_function_metrics(self):
-        template = Path(__file__).parents[2] / "apx_aws/lambda_/connect/template.yaml"
+        template = Path(__file__).parents[2] / "apx_aws/shared/connect/deploy.yaml"
 
         self.assertIn("cloudwatch:GetMetricStatistics", template.read_text())
 

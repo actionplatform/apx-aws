@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from action_platform.abc import ConnectionCheck, Option, Options, Plugin
-from apx_aws_lambda import connection
-from apx_aws_lambda.plugin import CLOUDSHELL, connect_command
+
+from apx_aws.shared import connection
+from apx_aws.shared.connect import CLOUDSHELL, connect_command
 
 
 class AwsAmplifyPlugin(Plugin):

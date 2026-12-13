@@ -2,17 +2,9 @@ import unittest
 
 from action_platform.core.exception import DeployError
 
-from apx_aws.lambda_.labels import Labels, repository_of
-from apx_aws.lambda_.naming import (
-    LAMBDA_LIMITS,
-    AppRef,
-    Limit,
-    Prefix,
-    prefix_for,
-    scoped,
-    stack_name,
-    within,
-)
+from apx_aws.lambda_.limits import LAMBDA_LIMITS, stack_name
+from apx_aws.shared.labels import Labels, repository_of
+from apx_aws.shared.naming import AppRef, Limit, Prefix, prefix_for, scoped, within
 
 REF = AppRef("actionplatform", "playground", "playground-web-java-spring")
 

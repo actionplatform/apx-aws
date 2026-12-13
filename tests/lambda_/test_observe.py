@@ -11,10 +11,10 @@ from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from action_platform.core.observe import ObserveQuery
 
-from apx_aws.lambda_ import shell
-from apx_aws.lambda_.abc import Access
 from apx_aws.lambda_.observe import CloudWatchObserver, epoch_ms, started_of
 from apx_aws.lambda_.target import LambdaTarget
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]

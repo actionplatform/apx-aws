@@ -19,9 +19,11 @@ dev = ["pytest>=8", "ruff>=0.6", "import-linter>=2", "action-platform[mcp]"]
 
 [project.entry-points."action_platform.plugins"]
 aws-lambda = "apx_aws.lambda_:AwsLambdaPlugin"
+aws-amplify = "apx_aws.amplify:AwsAmplifyPlugin"
 
 [project.entry-points."action_platform.deploy_target"]
 "aws/lambda" = "apx_aws.lambda_.target:LambdaTarget"
+"aws/amplify" = "apx_aws.amplify.target:AmplifyTarget"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -35,20 +37,18 @@ apx_aws = [
   "lambda_/overlays/**/*",
   "lambda_/overlays/**/.*",
   "lambda_/overlays/**/.github/workflows/*",
-  "lambda_/connect/*.yaml",
+  "shared/connect/*.yaml",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/lambda_"]
+testpaths = ["tests/shared", "tests/lambda_", "tests/amplify"]
 addopts = "--import-mode=importlib"
 
 [tool.ruff]
 line-length = 88
 extend-exclude = [
   "apx_aws/lambda_/overlays",
-  "apx_aws/amplify",
   "apx_aws/ssm",
-  "tests/amplify",
   "tests/ssm",
 ]
 

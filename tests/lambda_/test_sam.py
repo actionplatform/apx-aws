@@ -4,9 +4,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import mock
 
-from apx_aws.lambda_ import sam, shell
+from apx_aws.lambda_ import sam
 from apx_aws.lambda_.sam import SamCli
-from apx_aws.lambda_.spec import Disk
+from apx_aws.shared import shell
+from apx_aws.shared.files import Disk
 
 
 class BuildTest(unittest.TestCase):

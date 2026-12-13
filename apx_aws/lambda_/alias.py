@@ -8,9 +8,10 @@ from datetime import datetime, timedelta, timezone
 from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import emit
 
-from apx_aws.lambda_ import shell
-from apx_aws.lambda_.abc import Access, Alias
+from apx_aws.lambda_.abc import Alias
 from apx_aws.lambda_.spec import Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
 
 ALIAS = "live"
 METRICS = ("Errors", "Throttles", "Invocations")

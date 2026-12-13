@@ -8,10 +8,10 @@ from collections.abc import Callable
 from action_platform.abc import ConnectionCheck, Options
 from action_platform.core.exception import DeployError
 
-from apx_aws.lambda_ import shell
-from apx_aws.lambda_.credentials import exchange
-from apx_aws.lambda_.session import AUDIENCE, claims, prefix_of
-from apx_aws.lambda_.spec import deploy_role_of
+from apx_aws.shared import shell
+from apx_aws.shared.account import deploy_role_of
+from apx_aws.shared.session import AUDIENCE, claims, prefix_of
+from apx_aws.shared.sts import exchange
 
 SESSION = "action-platform-check"
 REGION = "us-east-1"

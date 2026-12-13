@@ -3,42 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from action_platform.abc import ConnectionCheck, Option, Options, Plugin, Surface
 
-from apx_aws.lambda_ import cli, connection
+from apx_aws.lambda_ import cli
 from apx_aws.lambda_.tools import register_tools
-
-CLOUDSHELL = "https://console.aws.amazon.com/cloudshell/home?region=us-east-1"
-STACK = "--region us-east-1 --stack-name action-platform-connect"
-TRUSTED = (
-    "\"Stacks[0].Parameters[?ParameterKey=='Organization'"
-    " || ParameterKey=='Organizations'].ParameterValue\""
-)
-
-
-def connect_command() -> str:
-    """What the user pastes in CloudShell: the connect stack from this release's template on GitHub, then the account ID the platform asks for."""
-    try:
-        ref = f"v{version('apx-aws')}"
-    except PackageNotFoundError:
-        ref = "master"
-
-    template = f"https://raw.githubusercontent.com/actionplatform/apx-aws/{ref}/apx_aws/lambda_/connect/template.yaml"
-
-    return (
-        f"curl -fsSL {template} -o ap-connect.yaml"
-        f" && ORGS=$(aws cloudformation describe-stacks {STACK} --query {TRUSTED}"
-        " --output text 2>/dev/null | tr '\\t,' '\\n\\n'"
-        " | grep -vx -e '' -e 'None' -e '{organization}' | sort -u | paste -sd, -)"
-        f" ; aws cloudformation deploy {STACK} --template-file ap-connect.yaml"
-        " --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset"
-        " --parameter-overrides IssuerUrl={issuer} Organization={organization}"
-        ' "Organizations=$ORGS"'
-        " && aws sts get-caller-identity --query Account --output text"
-    )
+from apx_aws.shared import connection
+from apx_aws.shared.connect import CLOUDSHELL, connect_command
 
 
 class AwsLambdaPlugin(Plugin):

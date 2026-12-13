@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from apx_aws_amplify.target import AmplifyTarget
+from apx_aws.amplify.target import AmplifyTarget
 
 BUILDSPEC = "version: 1\nfrontend:\n  phases:\n    preBuild:\n      commands:\n        - nvm use\n        - npm ci\n"
 
