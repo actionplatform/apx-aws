@@ -1,0 +1,13 @@
+[project]
+name = "apx-aws"
+type = "library"
+language = "python"
+ci = "github"
+
+[source_host]
+kind = "github"
+repo = "actionplatform/apx-aws"
+
+[release]
+strategy = "semver"
+changelog = "conventional"
