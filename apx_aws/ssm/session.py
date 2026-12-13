@@ -7,7 +7,8 @@ from typing import Any
 
 from action_platform.core.assume_role import AUDIENCE, denied, subject_of
 from action_platform.core.secrets import Identity, SecretBackendError
-from action_platform.providers.secrets.aws_ssm.settings import SsmSettings
+
+from apx_aws.ssm.settings import SsmSettings
 
 SESSION_NAME = "action-platform-secrets"
 DURATION = 3600
