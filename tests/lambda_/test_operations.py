@@ -12,9 +12,9 @@ from action_platform.core.rollout.support import support
 from action_platform.runtime.logging import capture
 from action_platform.testing.operations import contract_problems
 
-from apx_aws_lambda import health, shell
-from apx_aws_lambda.checks import AliasCheck, RuntimeCheck
-from apx_aws_lambda.lambda_ import LambdaTarget
+from apx_aws.lambda_ import health, shell
+from apx_aws.lambda_.checks import AliasCheck, RuntimeCheck
+from apx_aws.lambda_.target import LambdaTarget
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]
@@ -597,15 +597,15 @@ class OperationsTest(unittest.TestCase):
 
     def test_the_overlay_publishes_the_live_alias(self):
         template = next(
-            Path(__file__).parent.parent.glob(
-                "apx_aws_lambda/overlays/cloud/aws/lambda/*/template.yaml"
-            )
+            Path(__file__)
+            .parents[2]
+            .glob("apx_aws/lambda_/overlays/cloud/aws/lambda/*/template.yaml")
         )
 
         self.assertIn("AutoPublishAlias: live", template.read_text())
 
     def test_the_connect_stack_may_read_function_metrics(self):
-        template = Path(__file__).parent.parent / "apx_aws_lambda/connect/template.yaml"
+        template = Path(__file__).parents[2] / "apx_aws/lambda_/connect/template.yaml"
 
         self.assertIn("cloudwatch:GetMetricStatistics", template.read_text())
 

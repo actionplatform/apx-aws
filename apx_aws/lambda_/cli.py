@@ -9,7 +9,7 @@ from action_platform.core.exception import DeployError
 from rich.console import Console
 from rich.table import Table
 
-from apx_aws_lambda import shell
+from apx_aws.lambda_ import shell
 
 app = typer.Typer(
     help="AWS Lambda: connect an account, stacks, functions.",

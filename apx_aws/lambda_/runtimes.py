@@ -8,7 +8,7 @@ from pathlib import Path
 
 from action_platform.core.language_runtime import RuntimeVersion
 
-from apx_aws_lambda.spec import TEMPLATE
+from apx_aws.lambda_.spec import TEMPLATE
 
 
 def _rows(language: str, *rows: tuple[str, str, date]) -> list[RuntimeVersion]:

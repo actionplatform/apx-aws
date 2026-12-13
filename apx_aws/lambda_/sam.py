@@ -10,10 +10,10 @@ from pathlib import Path
 
 from action_platform.core.language_runtime import configured, parsed
 
-from apx_aws_lambda import shell
-from apx_aws_lambda.abc import Access, Sam
-from apx_aws_lambda.checks import managed
-from apx_aws_lambda.spec import TEMPLATE, Spec
+from apx_aws.lambda_ import shell
+from apx_aws.lambda_.abc import Access, Sam
+from apx_aws.lambda_.checks import managed
+from apx_aws.lambda_.spec import TEMPLATE, Spec
 
 HINT = "pip install aws-sam-cli"
 PYTHON = re.compile(r"python\d+\.\d+")

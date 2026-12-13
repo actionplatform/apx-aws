@@ -5,9 +5,9 @@ from unittest import mock
 
 from action_platform.core.context import Context
 
-from apx_aws_lambda import architecture
-from apx_aws_lambda.checks import ArchitectureCheck
-from apx_aws_lambda.spec import Options, Spec
+from apx_aws.lambda_ import architecture
+from apx_aws.lambda_.checks import ArchitectureCheck
+from apx_aws.lambda_.spec import Options, Spec
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]

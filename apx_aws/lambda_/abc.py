@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from action_platform.core.context import Check
 
-    from apx_aws_lambda.spec import Spec
+    from apx_aws.lambda_.spec import Spec
 
 
 @dataclass(frozen=True)

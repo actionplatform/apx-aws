@@ -7,10 +7,10 @@ from action_platform.core.exception import DeployError
 from action_platform.core.security import destination
 from action_platform.core.security.destination import NetworkPolicy
 
-from apx_aws_lambda import credentials, shell
-from apx_aws_lambda.credentials import CliChain, OwnRole
-from apx_aws_lambda.lambda_ import LambdaTarget
-from apx_aws_lambda.spec import Options, _connected
+from apx_aws.lambda_ import credentials, shell
+from apx_aws.lambda_.credentials import CliChain, OwnRole
+from apx_aws.lambda_.spec import Options, _connected
+from apx_aws.lambda_.target import LambdaTarget
 
 WORKER = {
     "PATH": "/bin",

@@ -10,11 +10,11 @@ from action_platform.core.exception import DeployError
 from action_platform.core.rollout.operations import OperationContext, OperationResult
 from action_platform.runtime.logging import emit
 
-from apx_aws_lambda.checks import ALIAS_FIX, NO_ALIAS
-from apx_aws_lambda.stack import outputs_of, url_of
+from apx_aws.lambda_.checks import ALIAS_FIX, NO_ALIAS
+from apx_aws.lambda_.stack import outputs_of, url_of
 
 if TYPE_CHECKING:
-    from apx_aws_lambda.lambda_ import LambdaTarget
+    from apx_aws.lambda_.target import LambdaTarget
 
 
 class LambdaOperations(TargetOperations):

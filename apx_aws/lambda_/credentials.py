@@ -7,9 +7,9 @@ from action_platform.core.exception import ActionPlatformError, DeployError
 from action_platform.plugins import hosted
 from action_platform.remote.client import Remote
 
-from apx_aws_lambda import shell
-from apx_aws_lambda.abc import Access, Credentials
-from apx_aws_lambda.spec import Spec
+from apx_aws.lambda_ import shell
+from apx_aws.lambda_.abc import Access, Credentials
+from apx_aws.lambda_.spec import Spec
 
 
 class CliChain(Credentials):

@@ -15,16 +15,16 @@ from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from action_platform.plugins import machine_env
 
-from apx_aws_lambda import architecture
-from apx_aws_lambda.labels import PREFIX_TAG, Labels, repository_of
-from apx_aws_lambda.naming import (
+from apx_aws.lambda_ import architecture
+from apx_aws.lambda_.labels import PREFIX_TAG, Labels, repository_of
+from apx_aws.lambda_.naming import (
     FUNCTION_SUFFIX,
     AppRef,
     Prefix,
     prefix_for,
     stack_name,
 )
-from apx_aws_lambda.session import tagged_prefix
+from apx_aws.lambda_.session import tagged_prefix
 
 __all__ = ["PREFIX_TAG", "Connected", "Disk", "Files", "Options", "Spec"]
 
