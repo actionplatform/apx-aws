@@ -95,9 +95,24 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((found.tier, found.limit), ("Advanced", 8192))
 
     def test_a_missing_or_malformed_role_is_refused(self):
-        for role in ("", "123456789012", "arn:aws:iam::1:role/x"):
+        for role in ("", "12345", "arn:aws:iam::1:role/x"):
             with self.assertRaisesRegex(SecretBackendError, "ActionPlatformSecrets"):
                 SsmSettings.parse({"role": role})
+
+    def test_the_account_id_names_the_connect_stack_role(self):
+        for settings in (
+            {"account": "123456789012"},
+            {"account": " 123456789012 ", "role": ""},
+            {"role": "123456789012"},
+            {"account": ROLE},
+        ):
+            self.assertEqual(SsmSettings.parse(settings).role, ROLE)
+
+    def test_a_role_given_wins_over_the_account(self):
+        other = "arn:aws:iam::210987654321:role/mine"
+        found = SsmSettings.parse({"account": "123456789012", "role": other})
+
+        self.assertEqual(found.role, other)
 
     def test_a_bad_region_or_tier_is_refused(self):
         with self.assertRaisesRegex(SecretBackendError, "region"):
@@ -325,6 +340,35 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(found.steps, [("assume role", False)])
 
 
+class ConnectTest(unittest.TestCase):
+    def test_the_connect_form_is_one_account_field_with_the_cloudshell_button(self):
+        (option,) = SsmBackend.options
+
+        self.assertEqual((option.key, option.required), ("account", True))
+        self.assertEqual(option.action_label, "Connect AWS")
+        self.assertIn("console.aws.amazon.com/cloudshell", option.action_url)
+
+    def test_the_command_deploys_the_secrets_stack_served_by_the_platform(self):
+        command = SsmBackend.options[0].action_copy
+
+        self.assertIn(
+            "curl -fsSL {issuer}/api/v1/services/secrets/backends/aws-ssm/connect.yaml",
+            command,
+        )
+        self.assertIn("--stack-name action-platform-secrets", command)
+        self.assertIn("IssuerUrl={issuer} Organization={organization}", command)
+        self.assertIn('"OidcProviderArn=$OIDC"', command)
+        self.assertIn("list-open-id-connect-providers", command)
+        self.assertTrue(
+            command.endswith(
+                "aws sts get-caller-identity --query Account --output text"
+            )
+        )
+
+    def test_the_command_never_names_the_lambda_stack(self):
+        self.assertNotIn("action-platform-connect ", SsmBackend.options[0].action_copy)
+
+
 class PackagingTest(unittest.TestCase):
     def test_the_connect_stack_ships_with_the_package(self):
         text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
@@ -332,6 +376,7 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("RoleName: ActionPlatformSecrets", text)
         self.assertIn("OidcProviderArn", text)
         self.assertIn("parameter/action-platform/*", text)
+        self.assertEqual(SsmBackend.connect_template, CONNECT_TEMPLATE)
 
     def test_without_boto3_the_backend_says_how_to_install_it(self):
         with mock.patch.dict("sys.modules", {"boto3": None}):

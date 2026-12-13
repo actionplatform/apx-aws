@@ -102,5 +102,5 @@ Outputs:
     Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
     Value: "1"
   SecretsRoleArn:
-    Description: Paste on the platform - Connect, Secrets, AWS SSM Parameter Store, Role ARN
+    Description: The role the platform assumes; Connect, Secrets, AWS SSM Parameter Store takes this account's ID
     Value: !GetAtt SecretsRole.Arn

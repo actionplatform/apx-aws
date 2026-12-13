@@ -5,7 +5,8 @@ from __future__ import annotations
 import builtins
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, ClassVar
 
 from action_platform.core.secrets import (
     BackendCheck,
@@ -17,6 +18,7 @@ from action_platform.core.secrets import (
 )
 from action_platform.providers.secrets.aws_ssm import paths
 from action_platform.providers.secrets.aws_ssm.check import ConnectionCheck
+from action_platform.providers.secrets.aws_ssm.connect import OPTIONS
 from action_platform.providers.secrets.aws_ssm.session import (
     AssumedRole,
     MakeClient,
@@ -39,6 +41,8 @@ def metadata_of(ref: SecretRef, found: Mapping[str, Any]) -> SecretMetadata:
 class SsmBackend(SecretBackend):
     slug = "aws-ssm"
     name = "AWS SSM Parameter Store"
+    options = OPTIONS
+    connect_template: ClassVar[Path | None] = Path(__file__).with_name("connect.yaml")
 
     def __init__(
         self,
