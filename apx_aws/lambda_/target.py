@@ -15,16 +15,8 @@ from action_platform.core.language_runtime import RuntimeVersion
 from action_platform.plugins import machine_env
 from action_platform.runtime.logging import emit
 
-from apx_aws.lambda_ import native, shell
-from apx_aws.lambda_.abc import (
-    Access,
-    Alias,
-    Credentials,
-    Health,
-    Labelling,
-    Sam,
-    Stack,
-)
+from apx_aws.lambda_ import native
+from apx_aws.lambda_.abc import Alias, Labelling, Sam, Stack
 from apx_aws.lambda_.alias import LambdaAlias
 from apx_aws.lambda_.checks import (
     AliasCheck,
@@ -42,8 +34,6 @@ from apx_aws.lambda_.checks import (
     ToolCheck,
     excluded,
 )
-from apx_aws.lambda_.credentials import credentials_for
-from apx_aws.lambda_.health import HttpHealth
 from apx_aws.lambda_.labelling import StackLabelling
 from apx_aws.lambda_.observe import CloudWatchObserver
 from apx_aws.lambda_.operations import LambdaOperations
@@ -51,6 +41,10 @@ from apx_aws.lambda_.runtimes import pin, runtimes_of
 from apx_aws.lambda_.sam import HINT, SamCli
 from apx_aws.lambda_.spec import Options, Spec
 from apx_aws.lambda_.stack import CloudFormationStack, outputs_of, url_of
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access, Credentials, Health
+from apx_aws.shared.credentials import credentials_for
+from apx_aws.shared.health import HttpHealth
 
 
 @dataclass(frozen=True)

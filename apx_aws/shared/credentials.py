@@ -7,15 +7,15 @@ from action_platform.core.exception import ActionPlatformError, DeployError
 from action_platform.plugins import hosted
 from action_platform.remote.client import Remote
 
-from apx_aws.lambda_ import shell
-from apx_aws.lambda_.abc import Access, Credentials
-from apx_aws.lambda_.spec import Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access, AccountSpec, Credentials
+from apx_aws.shared.sts import exchange
 
 
 class CliChain(Credentials):
     """The caller's own: `aws sso login`, a profile, an instance role — a machine's only; on the hosted platform it would be the worker's."""
 
-    def access(self, spec: Spec) -> Access:
+    def access(self, spec: AccountSpec) -> Access:
         if hosted():
             raise DeployError(
                 "no AWS identity for this app: connect the organization's AWS account "
@@ -31,7 +31,7 @@ class OwnRole(Credentials):
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
 
-    def access(self, spec: Spec) -> Access:
+    def access(self, spec: AccountSpec) -> Access:
         granted = assume_role(
             self.ctx,
             spec.options.role_arn or "",
@@ -48,7 +48,7 @@ class ConnectedAccount(Credentials):
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
 
-    def access(self, spec: Spec) -> Access:
+    def access(self, spec: AccountSpec) -> Access:
         assert spec.connected is not None
         granted = assume_role(
             self.ctx,
@@ -60,7 +60,7 @@ class ConnectedAccount(Credentials):
         return Access(env=shell.tool_env(granted), deploy_role=spec.connected.role)
 
 
-def credentials_for(ctx: Context, spec: Spec) -> Credentials:
+def credentials_for(ctx: Context, spec: AccountSpec) -> Credentials:
     if spec.connected:
         return ConnectedAccount(ctx)
 
@@ -88,39 +88,3 @@ def assume_role(
             ) from e
 
     return exchange(token, role_arn, session_name, region)
-
-
-def exchange(
-    token: str, role_arn: str, session_name: str, region: str | None
-) -> dict[str, str]:
-    """`token` traded at STS for temporary credentials of `role_arn`."""
-    data = shell.aws(
-        "sts",
-        "assume-role-with-web-identity",
-        "--role-arn",
-        role_arn,
-        "--role-session-name",
-        session_name,
-        "--web-identity-token",
-        token,
-        "--duration-seconds",
-        "3600",
-        region=region,
-        env={
-            k: v
-            for k, v in shell.tool_env().items()
-            if not k.startswith("AWS_ACCESS") and k != "AWS_SESSION_TOKEN"
-        },
-    )
-    creds = data.get("Credentials") or {}
-
-    if not creds.get("AccessKeyId"):
-        raise DeployError(
-            f"assume-role-with-web-identity gave no credentials for {role_arn}"
-        )
-
-    return {
-        "AWS_ACCESS_KEY_ID": creds["AccessKeyId"],
-        "AWS_SECRET_ACCESS_KEY": creds["SecretAccessKey"],
-        "AWS_SESSION_TOKEN": creds["SessionToken"],
-    }

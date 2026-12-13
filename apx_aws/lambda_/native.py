@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from apx_aws.lambda_.spec import Files
+from apx_aws.shared.files import Files
 
 FIX = "deploy this app with docker"
 BUILD = Path(".aws-sam") / "build"

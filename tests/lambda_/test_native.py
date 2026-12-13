@@ -7,8 +7,9 @@ from unittest import mock
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 
-from apx_aws.lambda_ import health, native, shell
+from apx_aws.lambda_ import native
 from apx_aws.lambda_.target import LambdaTarget
+from apx_aws.shared import health, shell
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]

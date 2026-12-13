@@ -7,9 +7,10 @@ import json
 from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import emit
 
-from apx_aws.lambda_ import shell
-from apx_aws.lambda_.abc import Access, Labelling
+from apx_aws.lambda_.abc import Labelling
 from apx_aws.lambda_.spec import Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
 
 API_RESOURCES = {
     "AWS::ApiGatewayV2::Api": "apis",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from urllib import error, request
 
-from apx_aws.lambda_.abc import Health
+from apx_aws.shared.abc import Health
 
 ATTEMPTS = 12
 PAUSE = 5
