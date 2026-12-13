@@ -7,7 +7,7 @@ from typing import Annotated, Any, Optional
 from action_platform.mcp.annotations import READ_ONLY
 from pydantic import BaseModel, Field
 
-from apx_aws_lambda import shell
+from apx_aws.lambda_ import shell
 
 Region = Annotated[
     Optional[str], Field(description="AWS region; default from the environment")

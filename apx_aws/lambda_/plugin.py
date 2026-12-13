@@ -8,8 +8,8 @@ from pathlib import Path
 
 from action_platform.abc import ConnectionCheck, Option, Options, Plugin, Surface
 
-from apx_aws_lambda import cli, connection
-from apx_aws_lambda.tools import register_tools
+from apx_aws.lambda_ import cli, connection
+from apx_aws.lambda_.tools import register_tools
 
 CLOUDSHELL = "https://console.aws.amazon.com/cloudshell/home?region=us-east-1"
 STACK = "--region us-east-1 --stack-name action-platform-connect"
@@ -22,11 +22,11 @@ TRUSTED = (
 def connect_command() -> str:
     """What the user pastes in CloudShell: the connect stack from this release's template on GitHub, then the account ID the platform asks for."""
     try:
-        ref = f"v{version('apx-aws-lambda')}"
+        ref = f"v{version('apx-aws')}"
     except PackageNotFoundError:
         ref = "master"
 
-    template = f"https://raw.githubusercontent.com/actionplatform/apx-aws-lambda/{ref}/apx_aws_lambda/connect/template.yaml"
+    template = f"https://raw.githubusercontent.com/actionplatform/apx-aws/{ref}/apx_aws/lambda_/connect/template.yaml"
 
     return (
         f"curl -fsSL {template} -o ap-connect.yaml"

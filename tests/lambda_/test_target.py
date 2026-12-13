@@ -13,10 +13,10 @@ from action_platform.core.exception import DeployError
 from action_platform.core.scaffold.catalog import Matrix, with_plugin_clouds
 from action_platform.plugins import Loaded, Plugins, PluginState, registry
 
-from apx_aws_lambda import AwsLambdaPlugin, health, shell
-from apx_aws_lambda import checks as checks_module
-from apx_aws_lambda.lambda_ import LambdaTarget
-from apx_aws_lambda.spec import PARAMETERS
+from apx_aws.lambda_ import AwsLambdaPlugin, health, shell
+from apx_aws.lambda_ import checks as checks_module
+from apx_aws.lambda_.spec import PARAMETERS
+from apx_aws.lambda_.target import LambdaTarget
 
 
 def token(prefix: str) -> str:
@@ -718,7 +718,7 @@ class PluginTest(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         plugins = Plugins(
-            [Loaded(AwsLambdaPlugin(), "apx-aws-lambda", "0.1.0")],
+            [Loaded(AwsLambdaPlugin(), "apx-aws", "0.1.0")],
             PluginState(file=Path(tmp.name) / "p.json"),
         )
         registry._current = plugins
@@ -1021,7 +1021,7 @@ class ConnectedAccountTest(unittest.TestCase):
         )
 
     def test_the_connect_command_fills_in_the_platform_and_the_organization(self):
-        from apx_aws_lambda.plugin import AwsLambdaPlugin
+        from apx_aws.lambda_.plugin import AwsLambdaPlugin
 
         option = AwsLambdaPlugin.options[0]
 
@@ -1106,7 +1106,7 @@ class ConnectedAccountTest(unittest.TestCase):
         self.assertIn("<org>/<project>/<app>", str(caught.exception))
 
     def test_the_connect_template_ships_with_the_plugin(self):
-        from apx_aws_lambda.cli import CONNECT_TEMPLATE
+        from apx_aws.lambda_.cli import CONNECT_TEMPLATE
 
         text = CONNECT_TEMPLATE.read_text()
 
@@ -1276,7 +1276,7 @@ class PartsTest(unittest.TestCase):
     def test_one_responsibility_is_swapped_without_touching_the_rest(self):
         from dataclasses import replace as swap
 
-        from apx_aws_lambda.abc import Sam
+        from apx_aws.lambda_.abc import Sam
 
         class Recorded(Sam):
             def __init__(self):

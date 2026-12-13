@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 
 from cookiecutter.main import cookiecutter
 
-from apx_aws_lambda.spec import PARAMETERS
+from apx_aws.lambda_.spec import PARAMETERS
 
-OVERLAYS = Path(__file__).resolve().parents[1] / "apx_aws_lambda" / "overlays"
+OVERLAYS = Path(__file__).resolve().parents[2] / "apx_aws" / "lambda_" / "overlays"
 OVERLAY = OVERLAYS / "cloud" / "aws" / "lambda"
 RUNTIMES = {
     "python": "python3.14",

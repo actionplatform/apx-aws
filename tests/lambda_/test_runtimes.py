@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from apx_aws_lambda.lambda_ import LambdaTarget
+from apx_aws.lambda_.target import LambdaTarget
 
 
 class RuntimesTest(unittest.TestCase):

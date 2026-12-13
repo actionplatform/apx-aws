@@ -6,11 +6,11 @@ from unittest import mock
 import yaml
 from action_platform.core.exception import DeployError
 
-from apx_aws_lambda import cli
-from apx_aws_lambda.naming import AppRef, Prefix, prefix_for, stack_name
-from apx_aws_lambda.plugin import connect_command
+from apx_aws.lambda_ import cli
+from apx_aws.lambda_.naming import AppRef, Prefix, prefix_for, stack_name
+from apx_aws.lambda_.plugin import connect_command
 
-TEMPLATE = Path(__file__).parent.parent / "apx_aws_lambda/connect/template.yaml"
+TEMPLATE = Path(__file__).parents[2] / "apx_aws/lambda_/connect/template.yaml"
 
 
 class ConnectStackTest(unittest.TestCase):

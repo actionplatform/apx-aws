@@ -11,10 +11,10 @@ from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from action_platform.core.observe import ObserveQuery
 
-from apx_aws_lambda import shell
-from apx_aws_lambda.abc import Access
-from apx_aws_lambda.lambda_ import LambdaTarget
-from apx_aws_lambda.observe import CloudWatchObserver, epoch_ms, started_of
+from apx_aws.lambda_ import shell
+from apx_aws.lambda_.abc import Access
+from apx_aws.lambda_.observe import CloudWatchObserver, epoch_ms, started_of
+from apx_aws.lambda_.target import LambdaTarget
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]
@@ -85,7 +85,7 @@ class ObserverTest(unittest.TestCase):
 
     def test_no_identity_means_no_observer(self):
         with mock.patch(
-            "apx_aws_lambda.lambda_.credentials_for",
+            "apx_aws.lambda_.target.credentials_for",
             side_effect=DeployError("no AWS identity for this app"),
         ):
             self.assertIsNone(LambdaTarget().observer(Context(repo_root=self.root)))

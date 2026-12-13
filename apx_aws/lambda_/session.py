@@ -7,7 +7,7 @@ import json
 
 from action_platform.core.context import Context
 
-from apx_aws_lambda.labels import PREFIX_TAG
+from apx_aws.lambda_.labels import PREFIX_TAG
 
 AUDIENCE = "sts.amazonaws.com"
 SESSION_TAGS = "https://aws.amazon.com/tags"

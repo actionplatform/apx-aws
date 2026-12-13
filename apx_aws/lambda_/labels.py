@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from apx_aws_lambda.naming import AppRef
+from apx_aws.lambda_.naming import AppRef
 
 TAG = "action-platform"
 PREFIX_TAG = f"{TAG}:prefix"

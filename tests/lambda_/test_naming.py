@@ -2,8 +2,8 @@ import unittest
 
 from action_platform.core.exception import DeployError
 
-from apx_aws_lambda.labels import Labels, repository_of
-from apx_aws_lambda.naming import (
+from apx_aws.lambda_.labels import Labels, repository_of
+from apx_aws.lambda_.naming import (
     LAMBDA_LIMITS,
     AppRef,
     Limit,

@@ -18,10 +18,10 @@ from action_platform.core.language_runtime import (
     version,
 )
 
-from apx_aws_lambda import architecture, native, shell
-from apx_aws_lambda.abc import Access, Readiness, Sam, Stack
-from apx_aws_lambda.spec import PREFIX_TAG, Spec
-from apx_aws_lambda.stack import FAILED_CREATION
+from apx_aws.lambda_ import architecture, native, shell
+from apx_aws.lambda_.abc import Access, Readiness, Sam, Stack
+from apx_aws.lambda_.spec import PREFIX_TAG, Spec
+from apx_aws.lambda_.stack import FAILED_CREATION
 
 
 class ToolCheck(Readiness):
