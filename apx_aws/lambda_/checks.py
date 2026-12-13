@@ -18,10 +18,14 @@ from action_platform.core.language_runtime import (
     version,
 )
 
-from apx_aws_lambda import architecture, native, shell
-from apx_aws_lambda.abc import Access, Readiness, Sam, Stack
-from apx_aws_lambda.spec import PREFIX_TAG, Spec
-from apx_aws_lambda.stack import FAILED_CREATION
+from apx_aws.lambda_ import architecture, native
+from apx_aws.lambda_.abc import Readiness, Sam, Stack
+from apx_aws.lambda_.spec import Spec
+from apx_aws.lambda_.stack import FAILED_CREATION
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
+from apx_aws.shared.arn import role_of
+from apx_aws.shared.labels import PREFIX_TAG
 
 
 class ToolCheck(Readiness):
@@ -431,12 +435,6 @@ class TemplateValidCheck(Readiness):
             return Check(self.id, False, str(e), fix="fix template.yaml")
 
         return Check(self.id, True, "sam validate --lint passes")
-
-
-def role_of(arn: str) -> str | None:
-    found = re.match(r"^arn:aws:sts::(\d+):assumed-role/([^/]+)/", arn)
-
-    return f"arn:aws:iam::{found.group(1)}:role/{found.group(2)}" if found else None
 
 
 def layers_of(spec: Spec, region: str) -> list[str]:

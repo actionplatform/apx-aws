@@ -7,9 +7,10 @@ from collections.abc import Callable
 
 from action_platform.core.secrets import BackendCheck, SecretBackendError
 from action_platform.core.secrets.backend import CheckStatus
-from action_platform.providers.secrets.aws_ssm.paths import ROOT
-from action_platform.providers.secrets.aws_ssm.session import AssumedRole
-from action_platform.providers.secrets.aws_ssm.store import ParameterStore
+
+from apx_aws.ssm.paths import ROOT
+from apx_aws.ssm.session import AssumedRole
+from apx_aws.ssm.store import ParameterStore
 
 REFUSED = ("AccessDenied", "not authorized", "does not trust", "UnrecognizedClient")
 

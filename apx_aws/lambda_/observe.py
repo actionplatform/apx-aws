@@ -9,9 +9,9 @@ from action_platform.abc import ObserveDriver
 from action_platform.core.exception import DeployError
 from action_platform.core.observe import Alert, LogLine, ObserveQuery, TraceSummary
 
-from apx_aws_lambda import shell
-from apx_aws_lambda.abc import Access
-from apx_aws_lambda.spec import Spec
+from apx_aws.lambda_.spec import Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
 
 FUNCTION = "AWS::Lambda::Function"
 LOG_GROUP = "AWS::Logs::LogGroup"

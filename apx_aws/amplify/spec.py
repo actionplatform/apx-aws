@@ -9,16 +9,12 @@ from pathlib import Path
 
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
-from apx_aws_lambda.labels import PREFIX_TAG, Labels
-from apx_aws_lambda.naming import AppRef, Limit, scoped
-from apx_aws_lambda.spec import (
-    Connected,
-    Disk,
-    Files,
-    connected_account,
-    ref_in,
-    repository_in,
-)
+
+from apx_aws.shared.account import Connected, connected_account
+from apx_aws.shared.env import ref_in, repository_in
+from apx_aws.shared.files import Disk, Files
+from apx_aws.shared.labels import PREFIX_TAG, Labels
+from apx_aws.shared.naming import AppRef, Limit, scoped
 
 __all__ = ["PREFIX_TAG", "Options", "Spec"]
 

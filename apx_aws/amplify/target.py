@@ -15,13 +15,9 @@ from action_platform.core.context import Check, Context, DeployResult, Diagnosis
 from action_platform.core.exception import DeployError
 from action_platform.core.language_runtime import RuntimeVersion
 from action_platform.runtime.logging import emit
-from apx_aws_lambda import shell
-from apx_aws_lambda.abc import Access, Health
-from apx_aws_lambda.credentials import credentials_for
-from apx_aws_lambda.health import HttpHealth
 
-from apx_aws_amplify import buildspec
-from apx_aws_amplify.checks import (
+from apx_aws.amplify import buildspec
+from apx_aws.amplify.checks import (
     AppCheck,
     BuildspecCheck,
     CredentialsCheck,
@@ -29,16 +25,13 @@ from apx_aws_amplify.checks import (
     StaticSiteCheck,
     ToolsCheck,
 )
-from apx_aws_amplify.hosting import (
-    App,
-    Branch,
-    Hosting,
-    failure_of,
-    hostnames,
-    url_of,
-)
-from apx_aws_amplify.runtimes import pin, runtimes_of
-from apx_aws_amplify.spec import DEFAULT_REGION, Options, Spec
+from apx_aws.amplify.hosting import App, Branch, Hosting, failure_of, hostnames, url_of
+from apx_aws.amplify.runtimes import pin, runtimes_of
+from apx_aws.amplify.spec import DEFAULT_REGION, Options, Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access, Health
+from apx_aws.shared.credentials import credentials_for
+from apx_aws.shared.health import HttpHealth
 
 AWS_HINT = "https://aws.amazon.com/cli/"
 DELETED = ("AWS::Amplify::Branch",)

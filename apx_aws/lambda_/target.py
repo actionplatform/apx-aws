@@ -15,18 +15,10 @@ from action_platform.core.language_runtime import RuntimeVersion
 from action_platform.plugins import machine_env
 from action_platform.runtime.logging import emit
 
-from apx_aws_lambda import native, shell
-from apx_aws_lambda.abc import (
-    Access,
-    Alias,
-    Credentials,
-    Health,
-    Labelling,
-    Sam,
-    Stack,
-)
-from apx_aws_lambda.alias import LambdaAlias
-from apx_aws_lambda.checks import (
+from apx_aws.lambda_ import native
+from apx_aws.lambda_.abc import Alias, Labelling, Sam, Stack
+from apx_aws.lambda_.alias import LambdaAlias
+from apx_aws.lambda_.checks import (
     AliasCheck,
     ArchitectureCheck,
     BoundaryCheck,
@@ -42,15 +34,17 @@ from apx_aws_lambda.checks import (
     ToolCheck,
     excluded,
 )
-from apx_aws_lambda.credentials import credentials_for
-from apx_aws_lambda.health import HttpHealth
-from apx_aws_lambda.labelling import StackLabelling
-from apx_aws_lambda.observe import CloudWatchObserver
-from apx_aws_lambda.operations import LambdaOperations
-from apx_aws_lambda.runtimes import pin, runtimes_of
-from apx_aws_lambda.sam import HINT, SamCli
-from apx_aws_lambda.spec import Options, Spec
-from apx_aws_lambda.stack import CloudFormationStack, outputs_of, url_of
+from apx_aws.lambda_.labelling import StackLabelling
+from apx_aws.lambda_.observe import CloudWatchObserver
+from apx_aws.lambda_.operations import LambdaOperations
+from apx_aws.lambda_.runtimes import pin, runtimes_of
+from apx_aws.lambda_.sam import HINT, SamCli
+from apx_aws.lambda_.spec import Options, Spec
+from apx_aws.lambda_.stack import CloudFormationStack, outputs_of, url_of
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access, Credentials, Health
+from apx_aws.shared.credentials import credentials_for
+from apx_aws.shared.health import HttpHealth
 
 
 @dataclass(frozen=True)

@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import typer
 from action_platform.core.exception import DeployError
 from rich.console import Console
 from rich.table import Table
 
-from apx_aws_lambda import shell
+from apx_aws.shared import shell
+from apx_aws.shared.connect import DEPLOY_TEMPLATE
 
 app = typer.Typer(
     help="AWS Lambda: connect an account, stacks, functions.",
     no_args_is_help=True,
 )
 console = Console()
-CONNECT_TEMPLATE = Path(__file__).parent / "connect" / "template.yaml"
+CONNECT_TEMPLATE = DEPLOY_TEMPLATE
 
 
 def _table(columns: list[str], rows: list[list[str]]) -> None:

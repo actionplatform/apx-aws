@@ -9,9 +9,9 @@ from unittest import mock
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 
-from apx_aws_lambda import health, shell
-from apx_aws_lambda.checks import SharedStackCheck
-from apx_aws_lambda.lambda_ import LambdaTarget
+from apx_aws.lambda_.checks import SharedStackCheck
+from apx_aws.lambda_.target import LambdaTarget
+from apx_aws.shared import health, shell
 
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]

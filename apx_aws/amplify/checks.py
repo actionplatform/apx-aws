@@ -6,13 +6,13 @@ import shutil
 
 from action_platform.core.context import Check
 from action_platform.core.exception import DeployError
-from apx_aws_lambda import shell
-from apx_aws_lambda.abc import Access
-from apx_aws_lambda.checks import role_of
 
-from apx_aws_amplify.buildspec import Buildspec, server_of
-from apx_aws_amplify.hosting import Hosting, url_of
-from apx_aws_amplify.spec import PREFIX_TAG, Spec
+from apx_aws.amplify.buildspec import Buildspec, server_of
+from apx_aws.amplify.hosting import Hosting, url_of
+from apx_aws.amplify.spec import PREFIX_TAG, Spec
+from apx_aws.shared import shell
+from apx_aws.shared.abc import Access
+from apx_aws.shared.arn import role_of
 
 OVERLAY = "apply the aws/amplify overlay: Configuration → Deploy target, or action-platform cloud set aws/amplify"
 BUILTINS = {"cd", "export", "echo", "set", "source", ".", "test", "[", "true"}

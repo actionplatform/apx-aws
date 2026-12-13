@@ -12,11 +12,11 @@ from unittest import mock
 
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
-from apx_aws_lambda import health, shell
 
-from apx_aws_amplify import AwsAmplifyPlugin, buildspec, hosting
-from apx_aws_amplify.spec import Options, Spec
-from apx_aws_amplify.target import AmplifyTarget, tag_of
+from apx_aws.amplify import AwsAmplifyPlugin, buildspec, hosting
+from apx_aws.amplify.spec import Options, Spec
+from apx_aws.amplify.target import AmplifyTarget, tag_of
+from apx_aws.shared import health, shell
 
 AMPLIFY_YML = """version: 1
 frontend:

@@ -16,16 +16,17 @@ from action_platform.core.secrets import (
     SecretMetadata,
     SecretRef,
 )
-from action_platform.providers.secrets.aws_ssm import paths
-from action_platform.providers.secrets.aws_ssm.check import ConnectionCheck
-from action_platform.providers.secrets.aws_ssm.connect import OPTIONS
-from action_platform.providers.secrets.aws_ssm.session import (
+
+from apx_aws.ssm import paths
+from apx_aws.ssm.check import ConnectionCheck
+from apx_aws.ssm.connect import OPTIONS
+from apx_aws.ssm.session import (
     AssumedRole,
     MakeClient,
     boto3_client,
 )
-from action_platform.providers.secrets.aws_ssm.settings import SsmSettings
-from action_platform.providers.secrets.aws_ssm.store import ParameterStore
+from apx_aws.ssm.settings import SsmSettings
+from apx_aws.ssm.store import ParameterStore
 
 
 def metadata_of(ref: SecretRef, found: Mapping[str, Any]) -> SecretMetadata:

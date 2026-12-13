@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from urllib import error, request
 
 from action_platform.core.exception import DeployError
-from apx_aws_lambda import shell
+
+from apx_aws.shared import shell
 
 DONE = ("SUCCEED", "FAILED", "CANCELLED")
 BUSY = ("PENDING", "PROVISIONING", "RUNNING", "CANCELLING")

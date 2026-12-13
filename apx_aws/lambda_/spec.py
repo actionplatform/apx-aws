@@ -4,31 +4,26 @@ The repository is read through `ctx.files` when the context has it: on the platf
 
 from __future__ import annotations
 
-import os
 import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from action_platform.plugins import machine_env
 
-from apx_aws_lambda import architecture
-from apx_aws_lambda.labels import PREFIX_TAG, Labels, repository_of
-from apx_aws_lambda.naming import (
-    FUNCTION_SUFFIX,
-    AppRef,
-    Prefix,
-    prefix_for,
-    stack_name,
-)
-from apx_aws_lambda.session import tagged_prefix
+from apx_aws.lambda_ import architecture
+from apx_aws.lambda_.limits import FUNCTION_SUFFIX, stack_name
+from apx_aws.shared.account import Connected, connected_account
+from apx_aws.shared.env import ref_in, repository_in
+from apx_aws.shared.files import Disk, Files
+from apx_aws.shared.labels import PREFIX_TAG, Labels
+from apx_aws.shared.naming import AppRef
 
-__all__ = ["PREFIX_TAG", "Connected", "Disk", "Files", "Options", "Spec"]
+__all__ = ["PREFIX_TAG", "Options", "Spec"]
 
-BOUNDARY = "policy/action-platform/ActionPlatformAppBoundary"
 TEMPLATE = "template.yaml"
 ALIAS_LINE = re.compile(r"^\s*AutoPublishAlias:\s*['\"]?live['\"]?\s*$", re.M)
 DEFAULT_SCOPE = "dev"
@@ -78,59 +73,6 @@ class Options:
             raise DeployError(
                 f"main_scope {self.main_scope!r} cannot also be in shared_scopes"
             )
-
-
-@dataclass(frozen=True)
-class Connected:
-    """The organization's connected account: the deploy role its connect stack made, and the app's prefix every resource is scoped by — the old `ap-<org>-<project>-<app>` for a stack made before, which keeps its name."""
-
-    role: str
-    naming: Prefix
-
-    @property
-    def prefix(self) -> str:
-        return self.naming.value
-
-    @property
-    def legacy(self) -> bool:
-        return self.naming.legacy
-
-    @property
-    def account(self) -> str:
-        return self.role.split(":")[4] if self.role.count(":") >= 5 else ""
-
-    @property
-    def boundary(self) -> str:
-        return f"arn:aws:iam::{self.account}:{BOUNDARY}"
-
-    @property
-    def role_path(self) -> str:
-        return role_path(self.prefix)
-
-
-class Files(Protocol):
-    def exists(self, path: str) -> bool: ...
-
-    def read_text(self, path: str) -> str | None: ...
-
-
-class Disk:
-    """The files under a directory, for a context from before `ctx.files`."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-
-    def exists(self, path: str) -> bool:
-        return (self.root / path).exists()
-
-    def read_text(self, path: str) -> str | None:
-        file = self.root / path
-
-        return (
-            file.read_text(encoding="utf-8", errors="replace")
-            if file.is_file()
-            else None
-        )
 
 
 @dataclass(frozen=True)
@@ -371,11 +313,6 @@ class Spec:
         return "PermissionsBoundaryArn" in text and "RolePath" in text
 
 
-def role_path(prefix: str) -> str:
-    """Where a connected account keeps an app's execution roles: CloudFormation cuts a generated role name to 64 characters, which can drop the prefix from it, so the app's roles are told apart by their IAM path instead."""
-    return f"/action-platform/{prefix}/"
-
-
 def _connected(ctx: Context, options: Options) -> Connected | None:
     """The organization's connected account (`AP_AWS_LAMBDA_ROLE_ARN`: an account ID or the role's ARN) and the app's prefix from `AP_APP` — unless `[deploy]` names a role of its own."""
     if options.role_arn:
@@ -389,42 +326,3 @@ def _connected(ctx: Context, options: Options) -> Connected | None:
         return None
 
     return connected_account(ctx, role, options.app)
-
-
-def connected_account(ctx: Context, role: str, app: str | None) -> Connected:
-    """The deploy role, and the prefix the platform's token carries for the app: the old one for its resources made before, `ap-<org>--<app>-` otherwise."""
-    named = app_in(ctx, app)
-    ref = AppRef.parse(named)
-
-    if ref is None:
-        raise DeployError(
-            f"the organization's AWS account is connected, but the app is not known as <org>/<project>/<app> (got {named!r}): deploy from the platform"
-        )
-
-    return Connected(
-        role=deploy_role_of(role), naming=prefix_for(ref, tagged_prefix(ctx))
-    )
-
-
-def deploy_role_of(value: str) -> str:
-    """The deploy role the connect stack made, from the account ID or the role's ARN."""
-    account = value.strip()
-
-    if re.fullmatch(r"\d{12}", account):
-        return f"arn:aws:iam::{account}:role/action-platform/ActionPlatformDeploy"
-
-    return account
-
-
-def app_in(ctx: Context, app: str | None) -> str:
-    return app or ctx.env.get("AP_APP") or os.environ.get("AP_APP", "")
-
-
-def ref_in(ctx: Context, app: str | None) -> AppRef | None:
-    return AppRef.parse(app_in(ctx, app))
-
-
-def repository_in(ctx: Context) -> str:
-    return repository_of(
-        ctx.env.get("AP_REPOSITORY") or os.environ.get("AP_REPOSITORY", "")
-    )

@@ -3,28 +3,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from action_platform.core.context import Check
 
-    from apx_aws_lambda.spec import Spec
-
-
-@dataclass(frozen=True)
-class Access:
-    """How `aws` and `sam` run: `env` holds temporary credentials (None: the caller's own), `deploy_role` the role they act as when it is known up front."""
-
-    env: dict[str, str] | None
-    deploy_role: str | None = None
-
-
-class Credentials(ABC):
-    """Which AWS identity the deploy acts as."""
-
-    @abstractmethod
-    def access(self, spec: Spec) -> Access: ...
+    from apx_aws.lambda_.spec import Spec
 
 
 class Stack(ABC):
@@ -102,14 +86,6 @@ class Labelling(ABC):
 
     @abstractmethod
     def apply(self) -> None: ...
-
-
-class Health(ABC):
-    """Whether the deployed application answers."""
-
-    @abstractmethod
-    def answers(self, url: str) -> str | None:
-        """None when `url` answers 2xx in time; otherwise what it did instead."""
 
 
 class Readiness(ABC):
