@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import unittest
 from datetime import datetime, timezone
+from importlib.metadata import entry_points
 from typing import Any
 from unittest import mock
 
 import boto3
+from action_platform.core.secrets import SecretBackendError, SecretRef
 from botocore.stub import ANY, Stubber
 
-from action_platform.core.secrets import SecretBackendError, SecretRef
-from action_platform.providers.secrets import BUILTIN_SECRET_BACKENDS
-from action_platform.providers.secrets.aws_ssm import CONNECT_TEMPLATE, SsmBackend
-from action_platform.providers.secrets.aws_ssm.check import ConnectionCheck
-from action_platform.providers.secrets.aws_ssm.session import AwsUnavailable
-from action_platform.providers.secrets.aws_ssm.settings import SsmSettings
+from apx_aws.ssm import CONNECT_TEMPLATE, SsmBackend
+from apx_aws.ssm.check import ConnectionCheck
+from apx_aws.ssm.session import AwsUnavailable
+from apx_aws.ssm.settings import SsmSettings
 
 ROLE = "arn:aws:iam::123456789012:role/action-platform/ActionPlatformSecrets"
 SETTINGS = {"role": ROLE, "region": "eu-west-1", "account": "123456789012"}
@@ -127,8 +127,10 @@ class BackendTest(unittest.TestCase):
         self.clients = self.enterContext(Clients())
         self.backend = SsmBackend(SETTINGS, token, self.clients.make)
 
-    def test_is_built_in_under_its_slug(self):
-        self.assertIs(BUILTIN_SECRET_BACKENDS["aws-ssm"], SsmBackend)
+    def test_is_registered_under_its_slug(self):
+        found = entry_points(group="action_platform.secret_backend")
+
+        self.assertIs(found["aws-ssm"].load(), SsmBackend)
 
     def test_put_writes_a_secure_string_with_the_assumed_credentials(self):
         self.clients.assumes()

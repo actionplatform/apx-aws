@@ -32,7 +32,7 @@ jobs:
       - run: cookiecutter --no-input -o out apx_aws/lambda_/overlays/cloud/aws/lambda project_name=demo language=${{ matrix.language }} type=web ci=github
       - run: cfn-lint out/demo/template.yaml
       - if: matrix.language == 'python'
-        run: cfn-lint apx_aws/shared/connect/deploy.yaml
+        run: cfn-lint apx_aws/shared/connect/deploy.yaml apx_aws/ssm/connect.yaml
 
 
   windows:
