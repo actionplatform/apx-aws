@@ -15,6 +15,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: ruff check . && ruff format --check .
+      - run: lint-imports
       - run: pytest -q
 
   templates:

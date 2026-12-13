@@ -1,0 +1,36 @@
+"""Installing the package registers every service under the platform's entry-point groups."""
+
+import unittest
+from importlib.metadata import entry_points
+
+from apx_aws.amplify import AwsAmplifyPlugin
+from apx_aws.amplify.target import AmplifyTarget
+from apx_aws.lambda_ import AwsLambdaPlugin
+from apx_aws.lambda_.target import LambdaTarget
+from apx_aws.ssm import SsmBackend
+
+EXPECTED = {
+    "action_platform.plugins": {
+        "aws-lambda": AwsLambdaPlugin,
+        "aws-amplify": AwsAmplifyPlugin,
+    },
+    "action_platform.deploy_target": {
+        "aws/lambda": LambdaTarget,
+        "aws/amplify": AmplifyTarget,
+    },
+    "action_platform.secret_backend": {"aws-ssm": SsmBackend},
+}
+
+
+class EntryPointsTest(unittest.TestCase):
+    def test_every_service_is_registered_in_its_group(self):
+        for group, expected in EXPECTED.items():
+            found = entry_points(group=group)
+
+            for name, cls in expected.items():
+                with self.subTest(group=group, name=name):
+                    self.assertIs(found[name].load(), cls)
+
+    def test_the_secrets_connect_template_ships_with_the_package(self):
+        self.assertTrue(SsmBackend.connect_template.is_file())
+
