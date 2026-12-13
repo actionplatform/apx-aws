@@ -33,4 +33,3 @@ class EntryPointsTest(unittest.TestCase):
 
     def test_the_secrets_connect_template_ships_with_the_package(self):
         self.assertTrue(SsmBackend.connect_template.is_file())
-
