@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.1 — 2026-12-14
+
+### Bug Fixes
+- **amplify:** name apx-aws in the connect stack hint (#19)
+
+### Docs
+- **agents:** forbid AI references (#16) (#17)
+- rewrite the README for the three services (#14) (#15)
+
 ## v1.0.0 — 2026-12-13
 
 ### Breaking Changes
