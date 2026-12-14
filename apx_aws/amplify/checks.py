@@ -187,7 +187,7 @@ class PermissionsCheck:
                 self.id,
                 False,
                 f"{role} may not: " + "; ".join(denied),
-                fix="update the connect stack (apx-aws-lambda 1.8.0 or later grants Amplify Hosting): run Connect AWS again",
+                fix="update the connect stack (apx-aws 1.0.0 or later grants Amplify Hosting): run Connect AWS again",
             )
 
         return Check(self.id, True, f"{role} may deploy to Amplify Hosting")
