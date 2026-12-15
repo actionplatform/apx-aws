@@ -18,9 +18,13 @@ METRICS = ("Errors", "Throttles", "Invocations")
 
 
 class LambdaAlias(Alias):
-    def __init__(self, spec: Spec, access: Access) -> None:
+    def __init__(self, spec: Spec, access: Access, function: str | None = None) -> None:
         self.spec = spec
         self.access = access
+        self.function = function or spec.function
+
+    def of(self, function: str) -> LambdaAlias:
+        return LambdaAlias(self.spec, self.access, function)
 
     def _aws(self, *args: str) -> dict:
         return shell.aws(*args, region=self.spec.region, env=self.access.env)
@@ -31,20 +35,18 @@ class LambdaAlias(Alias):
                 "lambda",
                 "get-alias",
                 "--function-name",
-                self.spec.function,
+                self.function,
                 "--name",
                 ALIAS,
             )
         except DeployError as e:
             raise DeployError(
-                f"{self.spec.function} has no `{ALIAS}` alias yet ({str(e)[-200:]}): "
+                f"{self.function} has no `{ALIAS}` alias yet ({str(e)[-200:]}): "
                 "SAM creates it on the first deploy of a template whose ApiFunction "
                 f"has `AutoPublishAlias: {ALIAS}`, so the deploy_new step comes first"
             ) from e
 
-        weights = (row.get("RoutingConfig") or {}).get("AdditionalVersionWeights") or {}
-
-        return {"version": row["FunctionVersion"], "weights": dict(weights)}
+        return served(row)
 
     def point(self, version: str, weights: dict[str, float] | None = None) -> None:
         shares = ", ".join(
@@ -57,7 +59,7 @@ class LambdaAlias(Alias):
             "lambda",
             "update-alias",
             "--function-name",
-            self.spec.function,
+            self.function,
             "--name",
             ALIAS,
             "--function-version",
@@ -74,19 +76,26 @@ class LambdaAlias(Alias):
 
     def versions(self) -> list[str]:
         rows = self._aws(
-            "lambda", "list-versions-by-function", "--function-name", self.spec.function
+            "lambda", "list-versions-by-function", "--function-name", self.function
         ).get("Versions", [])
 
         return sorted(
             (r["Version"] for r in rows if r.get("Version", "").isdigit()), key=int
         )
 
+    def aliases(self) -> list[dict]:
+        rows = self._aws(
+            "lambda", "list-aliases", "--function-name", self.function
+        ).get("Aliases", [])
+
+        return [served(row) for row in rows]
+
     def delete_version(self, version: str) -> None:
         self._aws(
             "lambda",
             "delete-function",
             "--function-name",
-            self.spec.function,
+            self.function,
             "--qualifier",
             version,
         )
@@ -105,8 +114,8 @@ class LambdaAlias(Alias):
                 "--metric-name",
                 metric,
                 "--dimensions",
-                f"Name=FunctionName,Value={self.spec.function}",
-                f"Name=Resource,Value={self.spec.function}:{version}",
+                f"Name=FunctionName,Value={self.function}",
+                f"Name=Resource,Value={self.function}:{version}",
                 "--start-time",
                 start.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "--end-time",
@@ -119,3 +128,9 @@ class LambdaAlias(Alias):
             found[metric] = sum(p.get("Sum", 0) for p in data.get("Datapoints") or [])
 
         return found
+
+
+def served(row: dict) -> dict:
+    weights = (row.get("RoutingConfig") or {}).get("AdditionalVersionWeights") or {}
+
+    return {"version": row["FunctionVersion"], "weights": dict(weights)}

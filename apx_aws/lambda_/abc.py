@@ -34,6 +34,10 @@ class Stack(ABC):
         """Why the latest operation failed: each FAILED resource and its reason."""
 
     @abstractmethod
+    def functions(self) -> list[str]:
+        """The names of the stack's Lambda functions."""
+
+    @abstractmethod
     def domains(self) -> list[str]:
         """The custom domain names the stack's resources own."""
 
@@ -59,6 +63,14 @@ class Alias(ABC):
 
     @abstractmethod
     def delete_version(self, version: str) -> None: ...
+
+    @abstractmethod
+    def aliases(self) -> list[dict]:
+        """Every alias of the function as `{"version": primary, "weights": {version: share}}`."""
+
+    @abstractmethod
+    def of(self, function: str) -> Alias:
+        """The same, for another function of the stack."""
 
     @abstractmethod
     def errors(self, version: str, window: int) -> dict[str, float]:

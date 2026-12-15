@@ -122,6 +122,27 @@ class LambdaTargetTest(unittest.TestCase):
         self.assertEqual(spec.stack, "shop-prod")
         self.assertIn("Stage=prod", spec.overrides[1])
 
+    def test_lock_key_is_the_stack_name_of_the_scope(self):
+        self.assertEqual(LambdaTarget().lock_key(self.ctx("dev")), "shop-dev")
+        self.assertEqual(LambdaTarget().lock_key(self.ctx("prod")), "shop-prod")
+
+    def test_lock_key_follows_a_scope_mapped_under_deploy_scopes(self):
+        target = LambdaTarget(
+            scopes={"prod-lambda": {"config_env": "prod", "stage": "prod"}}
+        )
+
+        self.assertEqual(target.lock_key(self.ctx("prod-lambda")), "shop-prod")
+
+    def test_lock_key_is_none_when_the_stack_cannot_be_resolved(self):
+        (self.root / "samconfig.toml").write_text("version = 0.1\n")
+
+        self.assertIsNone(LambdaTarget().lock_key(self.ctx("dev")))
+
+    def test_lock_key_is_none_without_a_samconfig(self):
+        (self.root / "samconfig.toml").unlink()
+
+        self.assertIsNone(LambdaTarget().lock_key(self.ctx("dev")))
+
     def test_a_scope_without_a_mapping_keeps_the_default_environment_and_stage(self):
         target = LambdaTarget(scopes={"prod-lambda": {"config_env": "prod"}})
 

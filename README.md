@@ -29,6 +29,24 @@ Both stacks deploy to `us-east-1` and trust the organizations already listed on 
 
 Without a deploy role, the plugins fall back to the AWS CLI credential chain (SSO, profile, instance role).
 
+## aws/lambda options
+
+Set under `[deploy]` in `platform.toml`; `function` can also be set per scope under `[deploy.scopes.<scope>]`.
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `function` | `<stack>-api` | The function that owns the `live` alias. Alias operations, health metrics, rollback, the description label and the permissions check use it. Set it when the template names the function differently, for example exactly like the stack. A name longer than 64 characters is refused. With an explicit name, the permissions check does not simulate the overlay's `<stack>-ApiFunctionRole`. |
+| `prune_versions` | `false` | After a successful deploy, delete the versions below the live one that no alias references, for every function of the stack that has an alias. In the `prod` samconfig environment, the version just below live is also kept. Aliases are read again before each delete. A failure is logged and never fails the deploy. With an alias strategy, pruning runs in `retire_old`, after the routing is cleared. |
+| `health` | `/health` | Path appended to the stack's `ApiUrl` output and requested after a deploy. Set it to a path the app answers, or to an empty string to skip the request. |
+
+Rollback depends on the stack status:
+
+- `CREATE_FAILED` or `UPDATE_FAILED`: `aws cloudformation rollback-stack`. A target version is refused.
+- Any other `*_COMPLETE` status except `ROLLBACK_COMPLETE` and `DELETE_COMPLETE`: the `live` alias points at the version before the one it serves, or at `to_version`, which must be a published Lambda version number. The template needs `AutoPublishAlias: live`.
+- Any other status: refused.
+
+A scope that `[deploy.scopes]` does not map uses the `default` samconfig environment (`prod` only for the scope named `prod`) and passes its own name as `Stage`. Map `config_env` and `stage` for a scope such as `prod-lambda`.
+
 ## Layout
 
 ```

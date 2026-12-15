@@ -126,6 +126,7 @@ class ConnectedAccountTest(unittest.TestCase):
             "  RolePath:\n    Type: String\n"
         )
         self.calls: list[list[str]] = []
+        self.status = "UPDATE_COMPLETE"
         self.addCleanup(self.tmp.cleanup)
 
     def run_fake(self, args, cwd=None, env=None):
@@ -152,7 +153,7 @@ class ConnectedAccountTest(unittest.TestCase):
             )
 
         if key == "cloudformation describe-stacks":
-            return json.dumps({"Stacks": [{"StackStatus": "UPDATE_COMPLETE"}]})
+            return json.dumps({"Stacks": [{"StackStatus": self.status}]})
 
         if key == "iam simulate-principal-policy":
             return json.dumps({"EvaluationResults": []})
@@ -278,6 +279,7 @@ class ConnectedAccountTest(unittest.TestCase):
         )
         ctx.stage = "test"
         stack = "ap-actionplatform-playground-playground-web-we-3b2cd3-test"
+        self.status = "UPDATE_FAILED"
 
         with self.patched():
             LambdaTarget().rollback(ctx)

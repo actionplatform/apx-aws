@@ -11,6 +11,8 @@ from apx_aws.shared import shell
 from apx_aws.shared.abc import Access
 
 FAILED_CREATION = ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED")
+FAILED_OPERATION = ("CREATE_FAILED", "UPDATE_FAILED")
+FUNCTION_RESOURCE = "AWS::Lambda::Function"
 DOMAIN_RESOURCES = ("AWS::ApiGatewayV2::DomainName", "AWS::ApiGateway::DomainName")
 MAX_EVENTS = 5
 
@@ -95,6 +97,14 @@ class CloudFormationStack(Stack):
                 )
 
         return "\n".join(reversed(failed[:MAX_EVENTS])) or None
+
+    def functions(self) -> list[str]:
+        return [
+            row["PhysicalResourceId"]
+            for row in self._resources()
+            if row.get("ResourceType") == FUNCTION_RESOURCE
+            and row.get("PhysicalResourceId")
+        ]
 
     def domains(self) -> list[str]:
         return [
