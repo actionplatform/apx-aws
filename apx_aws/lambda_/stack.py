@@ -11,6 +11,7 @@ from apx_aws.shared import shell
 from apx_aws.shared.abc import Access
 
 FAILED_CREATION = ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED")
+FAILED_OPERATION = ("CREATE_FAILED", "UPDATE_FAILED")
 FUNCTION_RESOURCE = "AWS::Lambda::Function"
 DOMAIN_RESOURCES = ("AWS::ApiGatewayV2::DomainName", "AWS::ApiGateway::DomainName")
 MAX_EVENTS = 5

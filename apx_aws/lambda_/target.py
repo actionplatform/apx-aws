@@ -1,4 +1,4 @@
-"""`aws/lambda`: a SAM stack per stage. Deploy = `sam build` + `sam deploy --config-env <stage>`; rollback = CloudFormation rollback to the previous stack state; diagnose = stack status and the HTTP API url.
+"""`aws/lambda`: a SAM stack per stage. Deploy = `sam build` + `sam deploy --config-env <stage>`; rollback = CloudFormation rollback of a failed update, else the `live` alias back to the previous version; diagnose = stack status and the HTTP API url.
 
 Credentials, in order: `role_arn` under `[deploy]` — the target assumes that role with a platform token (`sts assume-role-with-web-identity`); the organization's connected account (`AP_AWS_LAMBDA_ROLE_ARN` with `AP_APP`) — the deploy role the connect stack made, scoped to the app by the token's session tag; neither — the AWS CLI's own chain (profile, SSO, instance role). No access key anywhere."""
 
@@ -19,6 +19,8 @@ from apx_aws.lambda_ import native, versions
 from apx_aws.lambda_.abc import Alias, Labelling, Sam, Stack
 from apx_aws.lambda_.alias import LambdaAlias
 from apx_aws.lambda_.checks import (
+    ALIAS_FIX,
+    NO_ALIAS,
     AliasCheck,
     ArchitectureCheck,
     BoundaryCheck,
@@ -40,7 +42,13 @@ from apx_aws.lambda_.operations import LambdaOperations
 from apx_aws.lambda_.runtimes import pin, runtimes_of
 from apx_aws.lambda_.sam import HINT, SamCli
 from apx_aws.lambda_.spec import Options, Spec
-from apx_aws.lambda_.stack import CloudFormationStack, outputs_of, url_of
+from apx_aws.lambda_.stack import (
+    FAILED_CREATION,
+    FAILED_OPERATION,
+    CloudFormationStack,
+    outputs_of,
+    url_of,
+)
 from apx_aws.shared import shell
 from apx_aws.shared.abc import Access, Credentials, Health
 from apx_aws.shared.credentials import credentials_for
@@ -334,15 +342,58 @@ class LambdaTarget(DeployTarget):
                 emit(f"aws/lambda: {function} deleted versions {', '.join(removed)}")
 
     def rollback(self, ctx: Context, to_version: str | None = None) -> None:
-        if to_version:
-            raise DeployError(
-                "aws/lambda rolls back to the previous stack state only; "
-                "to reach a version, check it out and deploy"
-            )
-
+        """A stack whose update failed goes back to its previous state through CloudFormation; a healthy one points `live` back at the previous version, or at `to_version`, a published Lambda version."""
         spec = self.spec(ctx)
         spec.deployable()
-        self.parts(spec, self.credentials(ctx, spec).access(spec)).stack.rollback()
+        parts = self.parts(spec, self.credentials(ctx, spec).access(spec))
+        status = parts.stack.status()
+
+        if status in FAILED_OPERATION:
+            if to_version:
+                raise DeployError(
+                    f"{spec.stack} is {status}: CloudFormation rolls it back to its previous state only, not to version {to_version}"
+                )
+
+            parts.stack.rollback()
+
+            return
+
+        if (
+            status is None
+            or status in FAILED_CREATION
+            or not status.endswith("_COMPLETE")
+            or status == "DELETE_COMPLETE"
+        ):
+            raise DeployError(
+                f"{spec.stack} is {status or 'missing'}: neither CloudFormation nor the live alias can roll it back"
+            )
+
+        if not spec.takes_alias:
+            raise DeployError(
+                f"{spec.stack} is {status}, which CloudFormation does not roll back, and {NO_ALIAS}. To fix: {ALIAS_FIX}"
+            )
+
+        parts.alias.point(self._earlier(spec, parts.alias, to_version))
+
+    def _earlier(self, spec: Spec, alias: Alias, to_version: str | None) -> str:
+        published = alias.versions()
+
+        if to_version:
+            if to_version not in published:
+                raise DeployError(
+                    f"{to_version} is not a published version of {spec.function}: "
+                    f"to_version takes a Lambda version number ({', '.join(published) or 'none yet'})"
+                )
+
+            return to_version
+
+        live = alias.read()["version"]
+        earlier = [v for v in published if int(v) < int(live)]
+
+        if not earlier:
+            raise DeployError(f"{spec.function} has no version before {live}")
+
+        return earlier[-1]
 
     def diagnose(self, ctx: Context) -> Diagnosis:
         spec = self.spec(ctx)
