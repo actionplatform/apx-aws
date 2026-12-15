@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.0 — 2026-12-15
+
+### Features
+- **lambda:** lock key by stack (#30) (#31)
+- **lambda:** function option, version pruning and alias rollback (#28) (#29)
+
+### Bug Fixes
+- **lambda:** read the lock key stack from the deploy context (#32) (#33)
+
 ## v1.0.2 — 2026-12-15
 
 ### Bug Fixes
