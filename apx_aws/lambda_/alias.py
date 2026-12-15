@@ -46,9 +46,7 @@ class LambdaAlias(Alias):
                 f"has `AutoPublishAlias: {ALIAS}`, so the deploy_new step comes first"
             ) from e
 
-        weights = (row.get("RoutingConfig") or {}).get("AdditionalVersionWeights") or {}
-
-        return {"version": row["FunctionVersion"], "weights": dict(weights)}
+        return served(row)
 
     def point(self, version: str, weights: dict[str, float] | None = None) -> None:
         shares = ", ".join(
@@ -90,16 +88,7 @@ class LambdaAlias(Alias):
             "lambda", "list-aliases", "--function-name", self.function
         ).get("Aliases", [])
 
-        return [
-            {
-                "version": row["FunctionVersion"],
-                "weights": dict(
-                    (row.get("RoutingConfig") or {}).get("AdditionalVersionWeights")
-                    or {}
-                ),
-            }
-            for row in rows
-        ]
+        return [served(row) for row in rows]
 
     def delete_version(self, version: str) -> None:
         self._aws(
@@ -139,3 +128,9 @@ class LambdaAlias(Alias):
             found[metric] = sum(p.get("Sum", 0) for p in data.get("Datapoints") or [])
 
         return found
+
+
+def served(row: dict) -> dict:
+    weights = (row.get("RoutingConfig") or {}).get("AdditionalVersionWeights") or {}
+
+    return {"version": row["FunctionVersion"], "weights": dict(weights)}
