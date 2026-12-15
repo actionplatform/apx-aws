@@ -1,4 +1,5 @@
 import re
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -29,6 +30,12 @@ class ConnectStackTest(unittest.TestCase):
             '"aws:RequestTag/action-platform:prefix": ["ap-${Prefixes}-*"]', self.text
         )
 
+    def test_the_oidc_provider_outlives_the_stack(self):
+        provider = self.text.split("  Provider:\n", 1)[1].split("\n\n", 1)[0]
+
+        self.assertIn("DeletionPolicy: Retain", provider)
+        self.assertIn("UpdateReplacePolicy: Retain", provider)
+
     def test_amplify_apps_and_branches_are_scoped_by_the_prefix_tag(self):
         for sid in (
             "AmplifyCreateAppWithItsOwnPrefix",
@@ -51,6 +58,37 @@ class ConnectCommandTest(unittest.TestCase):
         self.assertIn("ParameterKey=='Organizations'", command)
         self.assertIn('"Organizations=$ORGS"', command)
         self.assertIn("Organization={organization}", command)
+
+    def test_it_never_passes_the_provider_the_stack_made_itself(self):
+        command = connect_command()
+
+        self.assertIn("LogicalResourceId=='Provider'", command)
+        self.assertIn('[ "$OIDC" != "$OWN" ] || OIDC=', command)
+        self.assertLess(
+            command.index('[ "$OIDC" != "$OWN" ]'),
+            command.index("aws cloudformation deploy"),
+        )
+
+    def test_it_creates_the_provider_after_the_deploy_when_the_account_has_none(self):
+        command = connect_command()
+        deploy = command.index("aws cloudformation deploy")
+        create = command.index("aws iam create-open-id-connect-provider")
+
+        self.assertLess(deploy, create)
+        self.assertLess(create, command.index("aws sts get-caller-identity"))
+        self.assertIn("--url {issuer}", command)
+        self.assertIn("--client-id-list sts.amazonaws.com", command)
+
+    def test_it_is_valid_shell(self):
+        command = (
+            connect_command()
+            .replace("{issuer}", "https://platform.example.com")
+            .replace("{organization}", "acme")
+        )
+
+        done = subprocess.run(["bash", "-n", "-c", command], capture_output=True)
+
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
 
     def test_it_reuses_the_provider_another_stack_made_for_the_issuer(self):
         command = connect_command()
@@ -198,7 +236,7 @@ class ConnectTaggingTest(unittest.TestCase):
         )
 
     def test_the_template_version_says_the_policy_changed(self):
-        self.assertEqual(self.version, "8")
+        self.assertEqual(self.version, "9")
 
 
 ACCOUNT = "123456789012"
