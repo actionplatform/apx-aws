@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.2 — 2026-12-15
+
+### Bug Fixes
+- **connect:** reuse the OIDC provider the issuer already has in the account (#23) (#24)
+
 ## v1.0.1 — 2026-12-14
 
 ### Bug Fixes
