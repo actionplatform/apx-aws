@@ -1,5 +1,6 @@
 import re
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -79,6 +80,7 @@ class ConnectCommandTest(unittest.TestCase):
         self.assertIn("--url {issuer}", command)
         self.assertIn("--client-id-list sts.amazonaws.com", command)
 
+    @unittest.skipIf(sys.platform == "win32", "CloudShell runs bash")
     def test_it_is_valid_shell(self):
         command = (
             connect_command()
