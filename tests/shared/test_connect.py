@@ -52,6 +52,20 @@ class ConnectCommandTest(unittest.TestCase):
         self.assertIn('"Organizations=$ORGS"', command)
         self.assertIn("Organization={organization}", command)
 
+    def test_it_reuses_the_provider_another_stack_made_for_the_issuer(self):
+        command = connect_command()
+
+        self.assertIn("aws iam list-open-id-connect-providers", command)
+        self.assertIn("ends_with(Arn, '/$HOST')", command)
+        self.assertIn('"OidcProviderArn=$OIDC"', command)
+
+    def test_it_keeps_its_own_provider_only_while_the_issuer_is_the_same(self):
+        command = connect_command()
+
+        self.assertIn("ParameterKey=='IssuerUrl'", command)
+        self.assertIn('if [ "$CURRENT" = "$ISSUER" ]', command)
+        self.assertIn("else ORGS=;", command)
+
 
 class TrustedTest(unittest.TestCase):
     def test_it_reads_both_parameters_and_drops_the_one_connecting(self):
