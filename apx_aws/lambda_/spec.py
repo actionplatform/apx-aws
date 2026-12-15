@@ -15,7 +15,7 @@ from action_platform.core.exception import DeployError
 from action_platform.plugins import machine_env
 
 from apx_aws.lambda_ import architecture
-from apx_aws.lambda_.limits import FUNCTION_SUFFIX, stack_name
+from apx_aws.lambda_.limits import FUNCTION_SUFFIX, function_name, stack_name
 from apx_aws.shared.account import Connected, connected_account
 from apx_aws.shared.env import ref_in, repository_in
 from apx_aws.shared.files import Disk, Files
@@ -48,6 +48,7 @@ class Options:
     app: str | None = None
     health: str = "/health"
     retain_versions: int | None = None
+    function: str | None = None
     max_errors: int = 0
     max_throttles: int = 0
     health_window: int = 300
@@ -260,7 +261,19 @@ class Spec:
 
     @property
     def function(self) -> str:
+        """The function the `live` alias belongs to: `function` under `[deploy]` or the scope's own, else `<stack>-api`, the overlay's name."""
+        named = self.named_function
+
+        if named:
+            return function_name(named)
+
         return f"{self.stack}{FUNCTION_SUFFIX}"
+
+    @property
+    def named_function(self) -> str | None:
+        return (
+            self.options.scope_option(self.owner, "function") or self.options.function
+        )
 
     @property
     def template(self) -> Path:
