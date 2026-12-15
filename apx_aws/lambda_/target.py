@@ -120,10 +120,10 @@ class LambdaTarget(DeployTarget):
     def spec(self, ctx: Context) -> Spec:
         return Spec.of(ctx, self.options)
 
-    def lock_key(self, stage: str) -> str | None:
-        """The stage's stack name, read from the working directory the way deploy reads it; None when it cannot be resolved."""
+    def lock_key(self, ctx: Context) -> str | None:
+        """The stack name of `ctx.stage`, read from the release the deploy ships; None when it cannot be resolved."""
         try:
-            return self.spec(Context(repo_root=Path.cwd(), stage=stage)).stack
+            return self.spec(ctx).stack
         except (DeployError, ValueError, OSError):
             return None
 
