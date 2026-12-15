@@ -128,9 +128,21 @@ class StackNameCheck(Readiness):
 
     def run(self, spec: Spec) -> Check:
         try:
-            return Check(self.id, True, spec.stack)
+            stack = spec.stack
+            function = spec.function
         except DeployError as e:
-            return Check(self.id, False, str(e), fix="fill samconfig.toml")
+            return Check(
+                self.id,
+                False,
+                str(e),
+                fix="fill samconfig.toml, or shorten `function` under [deploy]",
+            )
+
+        return Check(
+            self.id,
+            True,
+            stack if spec.named_function is None else f"{stack}, function {function}",
+        )
 
 
 class CredentialsCheck(Readiness):
@@ -372,8 +384,10 @@ class PermissionsCheck(Readiness):
         context: list[str] = []
 
         if spec.connected:
-            execution = f"arn:aws:iam::{account}:role{spec.connected.role_path}{stack}-ApiFunctionRole"
-            wanted.append((["iam:CreateRole", "iam:PassRole"], [execution]))
+            if not spec.named_function:
+                execution = f"arn:aws:iam::{account}:role{spec.connected.role_path}{stack}-ApiFunctionRole"
+                wanted.append((["iam:CreateRole", "iam:PassRole"], [execution]))
+
             context = [
                 "--context-entries",
                 f"ContextKeyName=aws:PrincipalTag/{PREFIX_TAG},ContextKeyValues={spec.connected.prefix},ContextKeyType=string",

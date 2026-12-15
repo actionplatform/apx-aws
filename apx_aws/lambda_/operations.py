@@ -143,7 +143,7 @@ class LambdaOperations(TargetOperations):
 
         previous = self._current(parts)
         emit(f"live serves {previous}" if previous else "no live alias yet")
-        result = self.target.deploy(ctx.deploy)
+        result = self.target.deploy(ctx.deploy, prune=False)
         new = parts.alias.read()["version"]
 
         if previous is not None and new != previous and weight < 100:
@@ -233,6 +233,7 @@ class LambdaOperations(TargetOperations):
                 parts.alias.delete_version(version)
                 removed.append(version)
 
+        self.target.prune(spec, parts)
         detail = f"{new} serves 100%"
 
         if removed:
