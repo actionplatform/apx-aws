@@ -15,7 +15,7 @@ from action_platform.core.language_runtime import RuntimeVersion
 from action_platform.plugins import machine_env
 from action_platform.runtime.logging import emit
 
-from apx_aws.lambda_ import native
+from apx_aws.lambda_ import native, versions
 from apx_aws.lambda_.abc import Alias, Labelling, Sam, Stack
 from apx_aws.lambda_.alias import LambdaAlias
 from apx_aws.lambda_.checks import (
@@ -72,6 +72,7 @@ class LambdaTarget(DeployTarget):
         health: str = "/health",
         retain_versions: int | None = None,
         function: str | None = None,
+        prune_versions: bool = False,
         max_errors: int = 0,
         max_throttles: int = 0,
         health_window: int = 300,
@@ -91,6 +92,7 @@ class LambdaTarget(DeployTarget):
             health=health,
             retain_versions=retain_versions,
             function=function,
+            prune_versions=prune_versions,
             max_errors=max_errors,
             max_throttles=max_throttles,
             health_window=health_window,
@@ -247,7 +249,7 @@ class LambdaTarget(DeployTarget):
             TemplateValidCheck(parts.sam).run(spec),
         ]
 
-    def deploy(self, ctx: Context) -> DeployResult:
+    def deploy(self, ctx: Context, prune: bool = True) -> DeployResult:
         shell.require("sam", HINT)
         spec = self.spec(ctx)
         spec.deployable()
@@ -301,7 +303,35 @@ class LambdaTarget(DeployTarget):
                     error=unhealthy,
                 )
 
+        if prune:
+            self.prune(spec, parts)
+
         return DeployResult(ok=True, target=self.name, version=spec.version, url=url)
+
+    def prune(self, spec: Spec, parts: Parts) -> None:
+        """With `prune_versions`, the stale versions of every function of the stack that has an alias; best effort, a failure never fails the deploy."""
+        if not spec.options.prune_versions:
+            return
+
+        try:
+            functions = parts.stack.functions()
+        except DeployError as e:
+            emit(f"aws/lambda: versions not pruned: {str(e)[-200:]}")
+
+            return
+
+        for function in dict.fromkeys([spec.function, *functions]):
+            try:
+                removed = versions.prune(
+                    parts.alias.of(function), spec.config_env == "prod"
+                )
+            except DeployError as e:
+                emit(f"aws/lambda: {function} versions not pruned: {str(e)[-200:]}")
+
+                continue
+
+            if removed:
+                emit(f"aws/lambda: {function} deleted versions {', '.join(removed)}")
 
     def rollback(self, ctx: Context, to_version: str | None = None) -> None:
         if to_version:

@@ -49,6 +49,7 @@ class Options:
     health: str = "/health"
     retain_versions: int | None = None
     function: str | None = None
+    prune_versions: bool = False
     max_errors: int = 0
     max_throttles: int = 0
     health_window: int = 300
