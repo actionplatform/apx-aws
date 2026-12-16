@@ -11,3 +11,15 @@ repo = "actionplatform/apx-aws"
 [release]
 strategy = "semver"
 changelog = "conventional"
+
+[[deploy.targets]]
+name = "pypi"
+kind = "pypi"
+run_by = "github_actions"
+workflow = "python-publish-pypi.yml"
+package = "apx-aws"
+
+[[scopes]]
+name = "prod"
+kind = "library"
+criticality = "high"
