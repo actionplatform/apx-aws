@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0 — 2026-12-19
+
+### Features
+- **lambda:** hand the platform's runtime token and API url to the function (#64) (#65)
+
 ## v1.1.5 — 2026-12-19
 
 ### Bug Fixes
