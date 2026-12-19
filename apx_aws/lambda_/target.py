@@ -47,6 +47,7 @@ from apx_aws.lambda_.spec import Options, Spec
 from apx_aws.lambda_.stack import (
     FAILED_CREATION,
     FAILED_OPERATION,
+    UNFINISHED,
     CloudFormationStack,
     outputs_of,
     url_of,
@@ -298,11 +299,14 @@ class LambdaTarget(DeployTarget):
             if reason:
                 emit(f"aws/lambda: {stack} failed:\n{reason}")
 
+            error = reason.splitlines()[0] if reason else str(e)[-500:]
+            state = parts.stack.status()
+
+            if state in UNFINISHED:
+                error = f"first deploy of {stack} failed and left it {state} with no resources; fix the cause and deploy again: {error}"
+
             return DeployResult(
-                ok=False,
-                target=self.name,
-                version=spec.version,
-                error=reason.splitlines()[0] if reason else str(e)[-500:],
+                ok=False, target=self.name, version=spec.version, error=error
             )
 
         parts.labelling.apply()
