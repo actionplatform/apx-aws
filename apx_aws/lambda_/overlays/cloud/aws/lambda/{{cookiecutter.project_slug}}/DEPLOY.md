@@ -20,6 +20,29 @@ Node apps whose dependencies carry native addons do not run on aws/lambda either
 
 The route is `/health` — API Gateway reserves `/ping` on `execute-api` and answers it itself.
 
+## Runtime token
+
+Every deploy Action Platform runs mints a runtime token for the app and hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`. They travel as the template parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, which `sam deploy` reads from a file only the deploy's user can read, removed once the deploy ends, and `template.yaml` maps into the function's environment. A `sam deploy` run by hand or by CI leaves them empty.
+
+A `template.yaml` made before the overlay declared them needs both, or the function never gets the values (the deploy log says which one is missing). Under `Parameters:`:
+
+```yaml
+  ApRuntimeToken:
+    Type: String
+    Default: ''
+    NoEcho: true
+  ApApiUrl:
+    Type: String
+    Default: ''
+```
+
+and under the function's `Environment.Variables`:
+
+```yaml
+          AP_RUNTIME_TOKEN: !Ref ApRuntimeToken
+          AP_API_URL: !Ref ApApiUrl
+```
+
 ## Local
 
 ```bash
