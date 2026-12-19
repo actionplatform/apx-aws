@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.0 — 2026-12-19
+
+### Features
+- **amplify:** set the platform's runtime variables on the branch (#79) (#80)
+
 ## v1.4.0 — 2026-12-19
 
 ### Features
