@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.5 — 2026-12-19
+
+### Bug Fixes
+- **lambda:** deploy past a REVIEW_IN_PROGRESS stack and name the state a failed first deploy leaves (#60) (#61)
+
 ## v1.1.4 — 2026-12-19
 
 ### Bug Fixes
