@@ -28,6 +28,12 @@ TEMPLATE = "template.yaml"
 ALIAS_LINE = re.compile(r"^\s*AutoPublishAlias:\s*['\"]?live['\"]?\s*$", re.M)
 DEFAULT_SCOPE = "dev"
 REGION_ENV = "AP_AWS_LAMBDA_REGION"
+IAM = "CAPABILITY_IAM"
+NAMED_IAM = "CAPABILITY_NAMED_IAM"
+NAMED_RESOURCE = re.compile(
+    r"^\s*(RoleName|UserName|GroupName|InstanceProfileName|ManagedPolicyName):",
+    re.M,
+)
 PARAMETERS = (
     "ActionPlatformOrganization",
     "ActionPlatformProject",
@@ -202,6 +208,51 @@ class Spec:
             or self.default_region
             or None
         )
+
+    @property
+    def needed_capability(self) -> str:
+        """`CAPABILITY_NAMED_IAM` when the template gives an IAM resource a name of its own, else `CAPABILITY_IAM`."""
+        return NAMED_IAM if NAMED_RESOURCE.search(self.template_text) else IAM
+
+    @property
+    def declared_capabilities(self) -> list[str]:
+        """`capabilities` of the stage in samconfig.toml, empty when it sets none."""
+        value = self.file_params.get("capabilities")
+
+        if isinstance(value, str):
+            return value.replace('"', " ").split()
+
+        return [str(item) for item in value or []]
+
+    @property
+    def capabilities(self) -> list[str]:
+        """`--capabilities` for a deploy whose samconfig.toml sets none."""
+        if self.declared_capabilities:
+            return []
+
+        return ["--capabilities", *dict.fromkeys([IAM, self.needed_capability])]
+
+    @property
+    def covered(self) -> bool:
+        """Whether the capabilities the deploy runs with include the one the template needs."""
+        declared = self.declared_capabilities
+
+        if not declared:
+            return True
+
+        return NAMED_IAM in declared or (
+            self.needed_capability == IAM and IAM in declared
+        )
+
+    @property
+    def artifacts(self) -> list[str]:
+        """`--resolve-s3` unless samconfig.toml names a bucket or already resolves one."""
+        params = self.file_params
+
+        if params.get("s3_bucket") or params.get("resolve_s3"):
+            return []
+
+        return ["--resolve-s3"]
 
     @property
     def overrides(self) -> list[str]:

@@ -78,6 +78,8 @@ class SamCli(Sam):
         if self.spec.region:
             args += ["--region", self.spec.region]
 
+        args += self.spec.capabilities
+        args += self.spec.artifacts
         args += self.spec.overrides
         args += self.spec.tags
         shell.run(args, cwd=self.spec.root, env=self.env)
