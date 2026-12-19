@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.7.0 — 2026-12-19
+
+### Features
+- **lambda:** ECR permissions for image functions on a connected account (#104) (#105)
+
 ## v1.6.0 — 2026-12-19
 
 ### Features
