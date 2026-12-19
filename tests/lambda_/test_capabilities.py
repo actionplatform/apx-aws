@@ -140,7 +140,8 @@ class CapabilitiesCheckTest(DeployArgsTest):
 class NoSamconfigTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name) / "shop"
+        self.root.mkdir()
         self.addCleanup(self.tmp.cleanup)
 
     def deploy(
@@ -191,7 +192,7 @@ class NoSamconfigTest(unittest.TestCase):
 
         self.assertIn("--resolve-s3", args)
         self.assertEqual(self.capabilities(args), ["CAPABILITY_IAM"])
-        self.assertEqual(args[args.index("--stack-name") + 1], f"{self.root.name}-dev")
+        self.assertEqual(args[args.index("--stack-name") + 1], "shop-dev")
         self.assertNotIn("--config-env", args)
         self.assertNotIn("--config-file", args)
         self.assertNotIn("--resolve-image-repos", args)
