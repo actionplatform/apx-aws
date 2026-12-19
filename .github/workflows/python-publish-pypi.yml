@@ -1,8 +1,14 @@
 name: Package PyPI
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to publish (without the v prefix); the workflow runs on its tag
+        required: true
+      registry:
+        description: pypi or testpypi, picked by the platform from the scope's criticality
+        required: true
 
 permissions:
   contents: read
@@ -15,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: v${{ inputs.version }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -22,10 +30,7 @@ jobs:
           python-version: "3.11"
 
       - name: Pin version from the tag
-        run: |
-          TAG="${{ github.event.release.tag_name }}"
-          VERSION="${TAG#v}"
-          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" pyproject.toml
+        run: sed -i "s/^version = \".*\"/version = \"${{ inputs.version }}\"/" pyproject.toml
 
       - name: Build
         run: pipx run build
@@ -37,13 +42,12 @@ jobs:
           path: dist/
 
   publish:
-    name: Publish to PyPI
+    name: Publish
     needs: build
-    if: github.event.release.prerelease == false
     runs-on: ubuntu-latest
     environment:
-      name: pypi
-      url: https://pypi.org/p/apx-aws
+      name: ${{ inputs.registry }}
+      url: ${{ inputs.registry == 'testpypi' && 'https://test.pypi.org/p/apx-aws' || 'https://pypi.org/p/apx-aws' }}
     steps:
       - name: Download artifact
         uses: actions/download-artifact@v4
@@ -53,3 +57,5 @@ jobs:
 
       - name: Publish
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: ${{ inputs.registry == 'testpypi' && 'https://test.pypi.org/legacy/' || 'https://upload.pypi.org/legacy/' }}

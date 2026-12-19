@@ -1,9 +1,14 @@
 name: Deploy
 
 on:
-  push:
-    branches: [master, main, develop]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to deploy
+        required: false
+      registry:
+        description: Registry of the build artifacts
+        required: false
 
 permissions:
   id-token: write
@@ -17,6 +22,8 @@ jobs:
       AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.version || github.ref }}
 
       - name: Check deploy is configured
         id: gate
