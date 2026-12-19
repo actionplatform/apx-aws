@@ -590,3 +590,129 @@ class PluginTest(unittest.TestCase):
 
         self.assertEqual(option.key, "role_arn")
         self.assertIn("Organizations=$ORGS", option.action_copy)
+
+
+SECRET = "apsr_s3cr3t-value"
+HANDED = {"AP_RUNTIME_TOKEN": SECRET, "AP_API_URL": "https://platform.example.com"}
+
+
+class BranchWithVariables(FakeAmplify):
+    def __init__(self, variables=None, **kwargs):
+        super().__init__(app=True, branch=True, **kwargs)
+        self.variables = dict(variables or {})
+        self.requests: list[dict] = []
+        self.sources: list[Path] = []
+
+    def answer(self, args):
+        key = " ".join(args[:2])
+
+        if key == "amplify get-branch":
+            return {"branch": {"environmentVariables": dict(self.variables)}}
+
+        if key == "amplify update-branch" and "--cli-input-json" in args:
+            source = Path(
+                args[args.index("--cli-input-json") + 1].removeprefix("file://")
+            )
+            self.sources.append(source)
+            self.requests.append(json.loads(source.read_text(encoding="utf-8")))
+
+            return {"branch": {}}
+
+        return super().answer(args)
+
+
+class EnvironmentTest(Base):
+    def deploy(self, fake, variables=HANDED, target=None):
+        target = target or AmplifyTarget()
+        logged: list[str] = []
+
+        if variables is not None:
+            target.environment(self.ctx(), dict(variables))
+
+        with (
+            self.run_with(fake),
+            mock.patch("apx_aws.amplify.target.emit", logged.append),
+            mock.patch("apx_aws.shared.shell.emit", logged.append),
+        ):
+            result = target.deploy(self.ctx())
+
+        return result, logged
+
+    def test_the_target_implements_the_workload_hook(self):
+        from action_platform.abc import DeployTarget
+
+        self.assertIsNot(AmplifyTarget.environment, DeployTarget.environment)
+
+    def test_the_branch_gets_the_handed_variables_and_keeps_its_own(self):
+        fake = BranchWithVariables(
+            {"API_BASE": "https://api.example.com", "AP_API_URL": "old"}
+        )
+
+        result, _ = self.deploy(fake)
+
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(
+            fake.requests,
+            [
+                {
+                    "appId": "d123",
+                    "branchName": "test",
+                    "environmentVariables": {
+                        "API_BASE": "https://api.example.com",
+                        **HANDED,
+                    },
+                }
+            ],
+        )
+
+    def test_the_values_never_reach_argv_the_log_or_a_kept_file(self):
+        fake = BranchWithVariables()
+
+        _, logged = self.deploy(fake)
+
+        self.assertFalse(any(SECRET in " ".join(c) for c in fake.calls))
+        self.assertFalse(any(SECRET in line for line in logged))
+        self.assertFalse(any(source.exists() for source in fake.sources))
+
+    def test_the_variables_are_set_before_the_build_is_published(self):
+        fake = BranchWithVariables()
+
+        self.deploy(fake)
+        keys = [" ".join(c[:2]) for c in fake.calls]
+
+        self.assertLess(
+            keys.index("amplify get-branch"), keys.index("amplify create-deployment")
+        )
+
+    def test_the_values_are_handed_once(self):
+        target = AmplifyTarget()
+        first = BranchWithVariables()
+        second = BranchWithVariables()
+
+        self.deploy(first, target=target)
+        self.deploy(second, variables=None, target=target)
+
+        self.assertEqual(len(first.requests), 1)
+        self.assertEqual(second.requests, [])
+        self.assertFalse(second.of("amplify get-branch"))
+
+    def test_a_failed_update_leaks_no_value(self):
+        class Refused(BranchWithVariables):
+            def answer(self, args):
+                if (
+                    " ".join(args[:2]) == "amplify update-branch"
+                    and "--cli-input-json" in args
+                ):
+                    raise DeployError(
+                        "aws amplify failed: An error occurred (BadRequestException)"
+                    )
+
+                return super().answer(args)
+
+        fake = Refused()
+
+        with self.assertRaises(DeployError) as raised:
+            self.deploy(fake)
+
+        self.assertNotIn(SECRET, str(raised.exception))
+        self.assertFalse(fake.of("amplify create-deployment"))
