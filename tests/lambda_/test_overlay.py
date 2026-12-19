@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from cookiecutter.main import cookiecutter
 
 from apx_aws.lambda_.spec import PARAMETERS
+from apx_aws.lambda_.workload import PARAMETERS as WORKLOAD
 
 OVERLAYS = Path(__file__).resolve().parents[2] / "apx_aws" / "lambda_" / "overlays"
 OVERLAY = OVERLAYS / "cloud" / "aws" / "lambda"
@@ -100,6 +101,28 @@ class OverlayTest(unittest.TestCase):
         for name in PARAMETERS:
             with self.subTest(name=name):
                 self.assertIn(f"  {name}:\n    Type: String\n    Default: ''", template)
+
+    def test_the_function_gets_the_runtime_token_and_api_url_in_every_language(self):
+        for language in RUNTIMES:
+            with self.subTest(language=language):
+                template = self.render(language)
+
+                for name in WORKLOAD.values():
+                    self.assertIn(
+                        f"  {name}:\n    Type: String\n    Default: ''", template
+                    )
+
+                self.assertIn(
+                    "ApRuntimeToken:\n    Type: String\n    Default: ''\n    NoEcho: true",
+                    template,
+                )
+                self.assertNotIn(
+                    "ApApiUrl:\n    Type: String\n    Default: ''\n    NoEcho", template
+                )
+                self.assertIn(
+                    "          AP_RUNTIME_TOKEN: !Ref ApRuntimeToken\n", template
+                )
+                self.assertIn("          AP_API_URL: !Ref ApApiUrl\n", template)
 
     def test_the_architecture_parameter_picks_the_function_arch_and_its_adapter(self):
         template = self.render("node")
