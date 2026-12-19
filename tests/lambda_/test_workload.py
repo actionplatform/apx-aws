@@ -32,8 +32,16 @@ DECLARED = """Parameters:
   ApApiUrl:
     Type: String
     Default: ''
-Resources: {}
+Resources:
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Environment:
+        Variables:
+          AP_RUNTIME_TOKEN: !Ref ApRuntimeToken
+          AP_API_URL: !Ref ApApiUrl
 """
+UNMAPPED = DECLARED.replace("          AP_API_URL: !Ref ApApiUrl\n", "")
 TOKEN = "apsr_s3cr3t-value"
 URL = "https://platform.example.com"
 VARIABLES = {"AP_RUNTIME_TOKEN": TOKEN, "AP_API_URL": URL}
@@ -51,7 +59,17 @@ class WorkloadTest(unittest.TestCase):
 
         self.assertEqual(workload.missing(DECLARED, values), [])
         self.assertEqual(
-            workload.missing("Resources: {}\n", values), ["ApRuntimeToken", "ApApiUrl"]
+            workload.missing("Resources: {}\n", values),
+            [
+                "the ApRuntimeToken parameter",
+                "AP_RUNTIME_TOKEN: !Ref ApRuntimeToken under the function's Environment.Variables",
+                "the ApApiUrl parameter",
+                "AP_API_URL: !Ref ApApiUrl under the function's Environment.Variables",
+            ],
+        )
+        self.assertEqual(
+            workload.missing(UNMAPPED, values),
+            ["AP_API_URL: !Ref ApApiUrl under the function's Environment.Variables"],
         )
 
     def test_the_overrides_file_is_private_and_gone_afterwards(self):
@@ -175,14 +193,29 @@ class EnvironmentTest(unittest.TestCase):
         self.assertFalse(any(TOKEN in line for line in self.logged))
         self.assertEqual(target._workload, {})
 
-    def test_a_template_without_the_parameters_deploys_and_says_so(self):
-        (self.root / "template.yaml").write_text("Resources: {}\n")
+    def assert_refused(self, template: str, named: str):
+        (self.root / "template.yaml").write_text(template)
         target = LambdaTarget()
         target.environment(self.ctx(), dict(VARIABLES))
 
-        result = self.deploy(target)
+        with self.assertRaises(DeployError) as raised:
+            self.deploy(target)
 
-        self.assertTrue(result.ok)
-        self.assertEqual(self.files, [])
-        self.assertTrue(any("ApRuntimeToken, ApApiUrl" in line for line in self.logged))
+        self.assertIn(named, str(raised.exception))
+        self.assertNotIn(TOKEN, str(raised.exception))
+        self.assertNotIn(URL, str(raised.exception))
         self.assertFalse(any(TOKEN in line for line in self.logged))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.files, [])
+        self.assertEqual(target._workload, {})
+
+    def test_a_template_without_the_parameters_fails_before_sam_runs(self):
+        self.assert_refused("Resources: {}\n", "the ApRuntimeToken parameter")
+
+    def test_a_template_without_the_mapping_fails_before_sam_runs(self):
+        self.assert_refused(UNMAPPED, "AP_API_URL: !Ref ApApiUrl")
+
+    def test_without_handed_variables_a_template_without_them_still_deploys(self):
+        (self.root / "template.yaml").write_text("Resources: {}\n")
+
+        self.assertTrue(self.deploy(LambdaTarget()).ok)

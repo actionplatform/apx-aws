@@ -118,16 +118,17 @@ class LambdaTarget(DeployTarget):
         self._workload = dict(variables)
 
     def _parameters(self, spec: Spec, variables: dict[str, str]) -> dict[str, str]:
+        """The template parameters the handed variables become; a template that cannot take one fails the deploy, naming it and never its value."""
         values = workload.parameters(variables)
         absent = workload.missing(spec.template_text, values)
 
         if absent:
-            emit(
-                f"aws/lambda: template.yaml declares no {', '.join(absent)} parameter, so the function "
-                "does not get that value: add it as the aws/lambda overlay's DEPLOY.md shows"
+            raise DeployError(
+                f"template.yaml cannot take the runtime token the platform hands the function: it lacks "
+                f"{'; '.join(absent)}. Add them as the aws/lambda overlay's DEPLOY.md (Runtime token) shows"
             )
 
-        return {k: v for k, v in values.items() if k not in absent}
+        return values
 
     @classmethod
     def runtimes(cls, language: str) -> list[RuntimeVersion]:
@@ -301,6 +302,7 @@ class LambdaTarget(DeployTarget):
                 "(Configuration → Deploy target, or action-platform cloud set aws/lambda)"
             )
 
+        parameters = self._parameters(spec, variables)
         parts.sam.build()
         addons = native.in_build(spec.root)
 
@@ -310,7 +312,7 @@ class LambdaTarget(DeployTarget):
         parts.stack.clear_failed_creation()
 
         try:
-            parts.sam.deploy(self._parameters(spec, variables))
+            parts.sam.deploy(parameters)
         except DeployError as e:
             reason = parts.stack.failure()
 
