@@ -282,6 +282,46 @@ Resources:
                 Resource:
                   - arn:aws:s3:::aws-sam-cli-managed-default-*
                   - arn:aws:s3:::aws-sam-cli-managed-default-*/*
+              - Sid: EcrLogin
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: ReadRepositories
+                Effect: Allow
+                Action: ecr:DescribeRepositories
+                Resource: !Sub "arn:aws:ecr:*:${AWS::AccountId}:repository/*"
+              - Sid: CreateRepositoriesForItsOwnStacks
+                Effect: Allow
+                Action:
+                  - ecr:CreateRepository
+                  - ecr:TagResource
+                Resource: !Sub "arn:aws:ecr:*:${AWS::AccountId}:repository/*"
+                Condition:
+                  StringLike:
+                    aws:RequestTag/AwsSamCliCompanionStack: "${aws:PrincipalTag/action-platform:prefix}*"
+              - Sid: OwnRepositories
+                Effect: Allow
+                Action:
+                  - ecr:SetRepositoryPolicy
+                  - ecr:GetRepositoryPolicy
+                  - ecr:DeleteRepositoryPolicy
+                  - ecr:DeleteRepository
+                  - ecr:ListTagsForResource
+                  - ecr:UntagResource
+                  - ecr:PutLifecyclePolicy
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:DescribeImages
+                  - ecr:BatchDeleteImage
+                Resource: !Sub "arn:aws:ecr:*:${AWS::AccountId}:repository/*"
+                Condition:
+                  StringLike:
+                    aws:ResourceTag/AwsSamCliCompanionStack: "${aws:PrincipalTag/action-platform:prefix}*"
               - Sid: AmplifyListApps
                 Effect: Allow
                 Action: amplify:ListApps
