@@ -20,7 +20,7 @@ from action_platform.core.language_runtime import (
 
 from apx_aws.lambda_ import architecture, native
 from apx_aws.lambda_.abc import Readiness, Sam, Stack
-from apx_aws.lambda_.spec import Spec
+from apx_aws.lambda_.spec import IAM, Spec
 from apx_aws.lambda_.stack import FAILED_CREATION
 from apx_aws.shared import shell
 from apx_aws.shared.abc import Access
@@ -161,6 +161,25 @@ class RegionCheck(Readiness):
             False,
             "no AWS region: none under [deploy], none in samconfig.toml and no default region on the AWS Lambda connection",
             fix='set `region = "<aws-region>"` under [deploy] in platform.toml, or the default region in the AWS Lambda plugin',
+        )
+
+
+class CapabilitiesCheck(Readiness):
+    """Whether the deploy's capabilities include what the template's IAM resources need: the default does, so only a samconfig.toml that sets its own can miss."""
+
+    id = "aws.capabilities"
+
+    def run(self, spec: Spec) -> Check:
+        declared = " ".join(spec.declared_capabilities)
+
+        if spec.covered:
+            return Check(self.id, True, declared or f"default {IAM}")
+
+        return Check(
+            self.id,
+            False,
+            f"samconfig.toml sets capabilities = {declared!r}, but template.yaml needs {spec.needed_capability}",
+            fix=f"add {spec.needed_capability} to `capabilities` in samconfig.toml, or remove the key so the deploy passes it",
         )
 
 
