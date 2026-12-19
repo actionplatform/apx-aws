@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.0 — 2026-12-19
+
+### Features
+- **lambda:** inject the runtime token into the built template, no app configuration (#74) (#75)
+
 ## v1.3.0 — 2026-12-19
 
 ### Features
