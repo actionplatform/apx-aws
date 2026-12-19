@@ -33,7 +33,7 @@ Running the connect command again updates the stack in place and keeps its organ
 
 ### Image functions
 
-A function with `PackageType: Image` deploys with no configuration: `sam deploy --resolve-image-repos` keeps its ECR repository in a companion stack (`<stack>-<hash>-CompanionStack`). The deploy role may create, push to and delete only repositories whose `AwsSamCliCompanionStack` tag starts with the app's prefix; readiness simulates those actions only when the built template has an image function. `sam build` builds the image with docker, so the machine or worker that deploys needs a reachable docker daemon.
+A function with `PackageType: Image` deploys with no configuration: `sam deploy --resolve-image-repos` keeps its ECR repository in a companion stack (`<stack>-<hash>-CompanionStack`). The deploy role may create, push to and delete only repositories whose `AwsSamCliCompanionStack` tag starts with the app's prefix; readiness simulates those actions only when the built template has an image function. `sam build` builds the image with docker, so the machine or worker that deploys needs a reachable docker daemon: readiness (`tool.docker`) and the deploy's preflight check it for a template with an image function only, and fail naming the cause and what to do (start a daemon, point `DOCKER_HOST` at one, or give the worker one).
 
 ## aws/lambda options
 
