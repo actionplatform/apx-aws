@@ -95,6 +95,10 @@ class SamCli(Sam):
         if source:
             overrides = (overrides or ["--parameter-overrides"]) + [source]
             args += ["--template-file", str(self.spec.root / workload.BUILT)]
+            config = self.spec.root / self.spec.options.config
+
+            if config.is_file():
+                args += ["--config-file", str(config.resolve())]
 
         args += overrides
         args += self.spec.tags
