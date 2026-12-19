@@ -26,6 +26,7 @@ from apx_aws.lambda_.checks import (
     BoundaryCheck,
     CapabilitiesCheck,
     CredentialsCheck,
+    DockerCheck,
     PermissionsCheck,
     RegionCheck,
     RuntimeCheck,
@@ -206,6 +207,11 @@ class LambdaTarget(DeployTarget):
             )
 
         spec.stack
+        docker = DockerCheck().run(spec)
+
+        if docker is not None and not docker.ok:
+            raise DeployError(f"{docker.detail}. To fix: {docker.fix}")
+
         parts = self.parts(spec, self.credentials(ctx, spec).access(spec))
         shell.aws(
             "sts", "get-caller-identity", region=spec.region, env=parts.access.env
@@ -251,6 +257,14 @@ class LambdaTarget(DeployTarget):
 
         if ctx.observed:
             return checks + self._observed(ctx, spec)
+
+        docker = DockerCheck().run(spec)
+
+        if docker is not None:
+            checks.append(docker)
+
+            if not docker.ok:
+                return checks
 
         try:
             access = self.credentials(ctx, spec).access(spec)
