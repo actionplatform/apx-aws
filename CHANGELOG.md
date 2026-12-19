@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5.2 — 2026-12-19
+
+### CI
+- skip duplicated test jobs on promotion, release and sync PRs (#90) (#92)
+- publish to PyPI when a release tag is pushed (#89) (#91)
+
 ## v1.5.1 — 2026-12-19
 
 ### Bug Fixes
