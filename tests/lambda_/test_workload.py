@@ -368,3 +368,21 @@ class EnvironmentTest(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assert_no_secret(result.error or "")
         self.assertEqual(target._workload, {})
+
+    def test_the_built_template_deploy_keeps_the_repositorys_samconfig(self):
+        (self.root / "samconfig.toml").write_text(
+            SAMCONFIG
+            + 'resolve_s3 = true\ncapabilities = "CAPABILITY_IAM"\n'
+            + '[prod.deploy.parameters]\nstack_name = "shop-prod"\nregion = "us-east-1"\nresolve_s3 = true\n'
+        )
+
+        self.deploy(self.handed())
+        args = self.sam_deploy()
+
+        self.assertEqual(
+            args[args.index("--config-file") + 1],
+            str((self.root / "samconfig.toml").resolve()),
+        )
+        self.assertIn("--template-file", args)
+        self.assertNotIn("--resolve-s3", args)
+        self.assertNotIn("--capabilities", args)
