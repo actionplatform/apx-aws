@@ -21,7 +21,7 @@ from action_platform.core.language_runtime import (
 from apx_aws.lambda_ import architecture, native
 from apx_aws.lambda_.abc import Readiness, Sam, Stack
 from apx_aws.lambda_.spec import IAM, Spec
-from apx_aws.lambda_.stack import FAILED_CREATION
+from apx_aws.lambda_.stack import FAILED_CREATION, REVIEW
 from apx_aws.shared import shell
 from apx_aws.shared.abc import Access
 from apx_aws.shared.arn import role_of
@@ -357,6 +357,14 @@ class StackStateCheck(Readiness):
                 self.id,
                 True,
                 f"{status}: the failed first creation is deleted before the deploy",
+                severity="warning",
+            )
+
+        if status == REVIEW:
+            return Check(
+                self.id,
+                True,
+                f"{status}: empty stack from a failed first deploy; the deploy creates it",
                 severity="warning",
             )
 
