@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +43,64 @@ class ToolCheck(Readiness):
             return Check(self.id, False, str(e), fix=self.hint)
 
         return Check(self.id, True, "installed")
+
+
+DOCKER_FIX = (
+    "image functions are built with docker: start a docker daemon where the deploy runs, "
+    "point DOCKER_HOST at a reachable one, or, on a self-hosted platform, give the worker a daemon "
+    "(its socket mounted, or a docker-in-docker or remote builder through DOCKER_HOST); "
+    "or deploy a Zip function instead"
+)
+
+
+class DockerCheck(Readiness):
+    """Whether a docker daemon answers, for a template with a `PackageType: Image` function only: `sam build` builds images with it."""
+
+    id = "tool.docker"
+
+    def run(self, spec: Spec) -> Check | None:
+        if not spec.has_image:
+            return None
+
+        docker = shutil.which("docker")
+
+        if docker is None:
+            return Check(
+                self.id,
+                False,
+                "the template has an image function, but the docker CLI is not installed where the deploy runs",
+                fix=DOCKER_FIX,
+            )
+
+        try:
+            result = subprocess.run(
+                [docker, "info", "--format", "{{.ServerVersion}}"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return Check(
+                self.id, False, f"no docker daemon reachable: {e}", fix=DOCKER_FIX
+            )
+
+        if result.returncode != 0 or not result.stdout.strip():
+            reason = (result.stderr or result.stdout).strip().splitlines()
+            detail = (
+                reason[-1][:300]
+                if reason
+                else f"docker info exited {result.returncode}"
+            )
+
+            return Check(
+                self.id,
+                False,
+                f"the template has an image function, but no docker daemon is reachable where the deploy runs: {detail}",
+                fix=DOCKER_FIX,
+            )
+
+        return Check(self.id, True, f"docker daemon {result.stdout.strip()}")
 
 
 INDEX = Path(__file__).parent / "overlays" / "index.json"
