@@ -117,16 +117,33 @@ class LambdaTarget(DeployTarget):
         """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`); kept in memory, never logged."""
         self._workload = dict(variables)
 
-    def _parameters(self, spec: Spec, variables: dict[str, str]) -> dict[str, str]:
-        """The template parameters the handed variables become; a template that cannot take one fails the deploy, naming it and never its value."""
+    def _inject(self, spec: Spec, variables: dict[str, str]) -> dict[str, str]:
+        """The handed variables wired into the template `sam build` left, never the tracked one; the parameters `sam deploy` then takes, none when there is no function."""
         values = workload.parameters(variables)
-        absent = workload.missing(spec.template_text, values)
 
-        if absent:
+        if not values:
+            return {}
+
+        built = spec.root / workload.BUILT
+
+        try:
+            if not built.is_file():
+                raise workload.Unpatchable(
+                    f"sam build left no {workload.BUILT.as_posix()}"
+                )
+
+            covered = workload.patch(built)
+        except workload.Unpatchable as e:
             raise DeployError(
-                f"template.yaml cannot take the runtime token the platform hands the function: it lacks "
-                f"{'; '.join(absent)}. Add them as the aws/lambda overlay's DEPLOY.md (Runtime token) shows"
+                f"aws/lambda cannot hand the function the platform's runtime token: {e}"
+            ) from None
+
+        if not covered:
+            emit(
+                "aws/lambda: template.yaml has no Lambda function: no runtime token to hand"
             )
+
+            return {}
 
         return values
 
@@ -302,13 +319,13 @@ class LambdaTarget(DeployTarget):
                 "(Configuration → Deploy target, or action-platform cloud set aws/lambda)"
             )
 
-        parameters = self._parameters(spec, variables)
         parts.sam.build()
         addons = native.in_build(spec.root)
 
         if addons:
             raise DeployError(f"{native.reason(addons)}. To fix: {native.FIX}")
 
+        parameters = self._inject(spec, variables)
         parts.stack.clear_failed_creation()
 
         try:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -22,33 +21,109 @@ def parameters(variables: dict[str, str]) -> dict[str, str]:
     }
 
 
-def declared(template_text: str, name: str) -> bool:
-    return re.search(rf"^\s+{re.escape(name)}:\s*$", template_text, re.M) is not None
+SERVERLESS = "AWS::Serverless::Function"
+RAW = "AWS::Lambda::Function"
+BUILT = Path(".aws-sam") / "build" / "template.yaml"
+DECLARATIONS = {
+    "ApRuntimeToken": {"Type": "String", "Default": "", "NoEcho": True},
+    "ApApiUrl": {"Type": "String", "Default": ""},
+}
 
 
-def mapped(template_text: str, variable: str, name: str) -> bool:
-    pattern = rf"^\s+{re.escape(variable)}:\s*!Ref\s+{re.escape(name)}\s*$"
-
-    return re.search(pattern, template_text, re.M) is not None
+class Unpatchable(ValueError):
+    """The template has Lambda functions but no place the runtime variables can go."""
 
 
-def missing(template_text: str, values: dict[str, str]) -> list[str]:
-    """What template.yaml lacks to take `values`: a parameter it does not declare, or one the function's environment does not map."""
-    absent: list[str] = []
+def _intrinsic(value: dict) -> bool:
+    if len(value) != 1:
+        return False
+
+    key = str(next(iter(value)))
+
+    return key == "Ref" or key.startswith("Fn::")
+
+
+def _section(parent: dict, key: str, where: str) -> dict:
+    value = parent.setdefault(key, {})
+
+    if value is None:
+        value = parent[key] = {}
+
+    if not isinstance(value, dict) or _intrinsic(value):
+        raise Unpatchable(f"{where}.{key} is not a mapping")
+
+    return value
+
+
+def _variables(owner: dict, where: str) -> None:
+    variables = _section(
+        _section(owner, "Environment", where), "Variables", f"{where}.Environment"
+    )
 
     for variable, name in PARAMETERS.items():
-        if name not in values:
+        variables.setdefault(variable, {"Ref": name})
+
+
+def functions(template: dict) -> dict[str, str]:
+    """Every Lambda function of the template, by logical id, with its resource type."""
+    resources = template.get("Resources")
+
+    if not isinstance(resources, dict):
+        return {}
+
+    return {
+        name: resource["Type"]
+        for name, resource in resources.items()
+        if isinstance(resource, dict) and resource.get("Type") in (SERVERLESS, RAW)
+    }
+
+
+def inject(template: dict) -> list[str]:
+    """`template` with the runtime parameters and the functions' variables added where absent, an app's own declarations kept; the functions it covers."""
+    found = functions(template)
+
+    if not found:
+        return []
+
+    declared = _section(template, "Parameters", "template")
+
+    for name, declaration in DECLARATIONS.items():
+        declared.setdefault(name, dict(declaration))
+
+    if SERVERLESS in found.values():
+        globals_ = _section(template, "Globals", "template")
+        _variables(_section(globals_, "Function", "Globals"), "Globals.Function")
+
+    for name, kind in found.items():
+        if kind != RAW:
             continue
 
-        if not declared(template_text, name):
-            absent.append(f"the {name} parameter")
+        properties = _section(template["Resources"][name], "Properties", name)
+        _variables(properties, f"{name}.Properties")
 
-        if not mapped(template_text, variable, name):
-            absent.append(
-                f"{variable}: !Ref {name} under the function's Environment.Variables"
-            )
+    return sorted(found)
 
-    return absent
+
+def patch(path: Path) -> list[str]:
+    """The built template at `path` rewritten with `inject`; it holds references only, never a value."""
+    from samcli.yamlhelper import yaml_dump, yaml_parse
+
+    try:
+        template = yaml_parse(path.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise Unpatchable(
+            f"{path.name} cannot be read: {str(e).splitlines()[0][:200]}"
+        ) from None
+
+    if not isinstance(template, dict):
+        raise Unpatchable(f"{path.name} is not a mapping")
+
+    covered = inject(template)
+
+    if covered:
+        path.write_text(yaml_dump(template), encoding="utf-8")
+
+    return covered
 
 
 @contextmanager
