@@ -117,3 +117,16 @@ class OverlayTest(unittest.TestCase):
                 "Metadata:\n  cfn-lint:\n    config:\n      ignore_checks:\n        - E3030\n",
                 self.render(language),
             )
+
+
+class DeployWorkflowTest(unittest.TestCase):
+    def test_a_deploy_is_dispatched_never_started_by_a_push(self):
+        workflow = next(OVERLAY.glob("*/.github/workflows/deploy.yml")).read_text(
+            encoding="utf-8"
+        )
+        trigger = workflow.split("permissions:")[0]
+
+        self.assertIn("workflow_dispatch:", trigger)
+        self.assertNotIn("push:", trigger)
+        self.assertIn("version:", trigger)
+        self.assertIn("registry:", trigger)
