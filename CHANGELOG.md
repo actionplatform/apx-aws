@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.0 — 2026-12-19
+
+### Features
+- **lambda:** deploy without samconfig.toml (#97) (#98)
+
+### Tests
+- **lambda:** run the derived stack name tests in a fixed directory (#100) (#101)
+
 ## v1.5.2 — 2026-12-19
 
 ### CI
