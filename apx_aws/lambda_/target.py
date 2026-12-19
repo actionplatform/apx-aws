@@ -26,6 +26,7 @@ from apx_aws.lambda_.checks import (
     BoundaryCheck,
     CredentialsCheck,
     PermissionsCheck,
+    RegionCheck,
     RuntimeCheck,
     SharedStackCheck,
     StackNameCheck,
@@ -186,6 +187,7 @@ class LambdaTarget(DeployTarget):
             SharedStackCheck(),
             TemplateCheck(),
             StackNameCheck(),
+            RegionCheck(),
         ):
             checks.append(gate.run(spec))
 

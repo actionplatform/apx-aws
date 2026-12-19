@@ -36,6 +36,12 @@ class AwsLambdaPlugin(Plugin):
             action_url=CLOUDSHELL,
             action_copy=connect_command(),
         ),
+        Option(
+            "region",
+            "Default AWS region",
+            "text",
+            help="Region of every app's stacks unless its [deploy] or samconfig.toml names one, e.g. us-east-1.",
+        ),
     ]
 
     @property

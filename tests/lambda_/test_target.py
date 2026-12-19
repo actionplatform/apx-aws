@@ -102,6 +102,8 @@ class LambdaTargetTest(unittest.TestCase):
                 "shop-prod",
                 "--config-env",
                 "prod",
+                "--region",
+                "us-east-1",
                 "--parameter-overrides",
                 "Stage=prod",
             ],
