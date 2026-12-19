@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.4 — 2026-12-19
+
+### Bug Fixes
+- **lambda:** sam deploy passes IAM capabilities and resolves the artifact bucket (#56) (#57)
+
 ## v1.1.3 — 2026-12-19
 
 ### Bug Fixes
