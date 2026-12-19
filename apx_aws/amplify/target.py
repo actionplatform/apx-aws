@@ -65,6 +65,11 @@ class AmplifyTarget(DeployTarget):
             buildspec=buildspec,
             health=health,
         )
+        self._workload: dict[str, str] = {}
+
+    def environment(self, ctx: Context, variables: dict[str, str]) -> None:
+        """What the platform hands the app (`AP_RUNTIME_TOKEN`, `AP_API_URL`), set on the scope's branch by the next deploy only; kept in memory, never logged."""
+        self._workload = dict(variables)
 
     @classmethod
     def runtimes(cls, language: str) -> list[RuntimeVersion]:
@@ -164,12 +169,20 @@ class AmplifyTarget(DeployTarget):
         return app, branch
 
     def deploy(self, ctx: Context) -> DeployResult:
+        variables, self._workload = self._workload, {}
         spec = self.spec(ctx)
 
-        return self.publish(spec, self.access(ctx, spec), spec.root, spec.version)
+        return self.publish(
+            spec, self.access(ctx, spec), spec.root, spec.version, variables
+        )
 
     def publish(
-        self, spec: Spec, access: Access, root: Path, version: str
+        self,
+        spec: Spec,
+        access: Access,
+        root: Path,
+        version: str,
+        variables: dict[str, str] | None = None,
     ) -> DeployResult:
         text = (root / spec.options.buildspec).read_text(encoding="utf-8")
         parsed = buildspec.Buildspec.parse(text)
@@ -180,6 +193,12 @@ class AmplifyTarget(DeployTarget):
         if busy:
             raise DeployError(
                 f"Amplify job {busy.get('jobId')} is {busy.get('status')} on {branch.name}: wait for it to finish"
+            )
+
+        if variables:
+            hosting.set_environment(app, branch.name, variables)
+            emit(
+                f"aws/amplify: {', '.join(sorted(variables))} set on {app.id}/{branch.name}"
             )
 
         out = buildspec.build(root, parsed)
