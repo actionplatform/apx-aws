@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.3 — 2026-12-19
+
+### Bug Fixes
+- **lambda:** fail readiness without a region and add a connection default region (#52) (#53)
+
 ## v1.1.2 — 2026-12-19
 
 ### Bug Fixes
