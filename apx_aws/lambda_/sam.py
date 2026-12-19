@@ -75,6 +75,9 @@ class SamCli(Sam):
         if self.spec.config_env != "default":
             args += ["--config-env", self.spec.config_env]
 
+        if self.spec.region:
+            args += ["--region", self.spec.region]
+
         args += self.spec.overrides
         args += self.spec.tags
         shell.run(args, cwd=self.spec.root, env=self.env)

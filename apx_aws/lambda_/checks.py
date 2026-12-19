@@ -145,6 +145,25 @@ class StackNameCheck(Readiness):
         )
 
 
+class RegionCheck(Readiness):
+    """Whether a region resolves: `sam deploy` has none to fall back on."""
+
+    id = "aws.region"
+
+    def run(self, spec: Spec) -> Check:
+        region = spec.region
+
+        if region:
+            return Check(self.id, True, region)
+
+        return Check(
+            self.id,
+            False,
+            "no AWS region: none under [deploy], none in samconfig.toml and no default region on the AWS Lambda connection",
+            fix='set `region = "<aws-region>"` under [deploy] in platform.toml, or the default region in the AWS Lambda plugin',
+        )
+
+
 class CredentialsCheck(Readiness):
     """Who the deploy acts as; `identity` keeps the answer for the permissions check."""
 

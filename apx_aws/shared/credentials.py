@@ -36,10 +36,10 @@ class OwnRole(Credentials):
             self.ctx,
             spec.options.role_arn or "",
             spec.options.session_name,
-            spec.options.region,
+            spec.region,
         )
 
-        return Access(env=shell.tool_env(granted))
+        return Access(env=with_region(shell.tool_env(granted), spec.region))
 
 
 class ConnectedAccount(Credentials):
@@ -54,10 +54,21 @@ class ConnectedAccount(Credentials):
             self.ctx,
             spec.connected.role,
             spec.options.session_name,
-            spec.options.region,
+            spec.region,
         )
 
-        return Access(env=shell.tool_env(granted), deploy_role=spec.connected.role)
+        return Access(
+            env=with_region(shell.tool_env(granted), spec.region),
+            deploy_role=spec.connected.role,
+        )
+
+
+def with_region(env: dict[str, str], region: str | None) -> dict[str, str]:
+    """`env` with `AWS_DEFAULT_REGION` set to the resolved region, so `aws` and `sam` find it without a flag."""
+    if not region:
+        return env
+
+    return {**env, "AWS_DEFAULT_REGION": region}
 
 
 def credentials_for(ctx: Context, spec: AccountSpec) -> Credentials:

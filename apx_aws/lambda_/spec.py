@@ -27,6 +27,7 @@ __all__ = ["PREFIX_TAG", "Options", "Spec"]
 TEMPLATE = "template.yaml"
 ALIAS_LINE = re.compile(r"^\s*AutoPublishAlias:\s*['\"]?live['\"]?\s*$", re.M)
 DEFAULT_SCOPE = "dev"
+REGION_ENV = "AP_AWS_LAMBDA_REGION"
 PARAMETERS = (
     "ActionPlatformOrganization",
     "ActionPlatformProject",
@@ -87,6 +88,7 @@ class Spec:
     connected: Connected | None
     ref: AppRef | None = None
     samconfig: dict[str, Any] = field(default_factory=dict)
+    default_region: str | None = None
 
     @classmethod
     def of(cls, ctx: Context, options: Options) -> Spec:
@@ -102,6 +104,7 @@ class Spec:
             connected=_connected(ctx, options),
             ref=ref_in(ctx, options.app),
             samconfig=tomllib.loads(text) if text is not None else {},
+            default_region=_default_region(ctx),
         )
 
     @property
@@ -164,6 +167,11 @@ class Spec:
                 "or apply the aws/lambda overlay and fill it for a deploy from a machine"
             )
 
+        return self.file_params
+
+    @property
+    def file_params(self) -> dict[str, Any]:
+        """The stage's `[<env>.deploy.parameters]` in samconfig.toml, empty when the file or the table is missing."""
         return (
             self.samconfig.get(self.config_env, {})
             .get("deploy", {})
@@ -187,7 +195,13 @@ class Spec:
 
     @property
     def region(self) -> str | None:
-        return self.options.region or self.params.get("region")
+        """`region` under `[deploy]`, else samconfig.toml's, else the connection's default region."""
+        return (
+            self.options.region
+            or self.file_params.get("region")
+            or self.default_region
+            or None
+        )
 
     @property
     def overrides(self) -> list[str]:
@@ -329,6 +343,13 @@ class Spec:
         text = self.template_text
 
         return "PermissionsBoundaryArn" in text and "RolePath" in text
+
+
+def _default_region(ctx: Context) -> str | None:
+    """The aws-lambda connection's `region` option (`AP_AWS_LAMBDA_REGION`), None while it is empty."""
+    value = ctx.env.get(REGION_ENV) or machine_env().get(REGION_ENV)
+
+    return (value or "").strip() or None
 
 
 def _connected(ctx: Context, options: Options) -> Connected | None:

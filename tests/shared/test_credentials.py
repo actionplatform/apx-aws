@@ -67,6 +67,7 @@ class CredentialsTest(unittest.TestCase):
     def test_an_assumed_role_on_the_platform_carries_no_worker_secret(self):
         spec = mock.Mock()
         spec.options = Options(role_arn="arn:aws:iam::2:role/own")
+        spec.region = None
 
         with (
             on_platform(),
