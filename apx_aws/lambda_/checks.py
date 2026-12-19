@@ -391,6 +391,10 @@ class StackStateCheck(Readiness):
         return Check(self.id, True, status)
 
 
+COMPANION_TAG = "AwsSamCliCompanionStack"
+NEWER_ROLE = "it updates the deploy role in place with what this release needs, such as ECR for image functions"
+
+
 class PermissionsCheck(Readiness):
     """The deploy role simulated against what the template needs — for a connected account with the session tag, the boundary and the service the execution role goes to as context."""
 
@@ -428,6 +432,24 @@ class PermissionsCheck(Readiness):
         ]
         layers = layers_of(spec, region)
 
+        if spec.has_image:
+            repositories = (
+                f"arn:aws:ecr:{region}:{account}:repository/{spec.image_repositories}"
+            )
+            wanted += [
+                (["ecr:GetAuthorizationToken"], ["*"]),
+                (["ecr:CreateRepository", "ecr:DescribeRepositories"], [repositories]),
+                (
+                    [
+                        "ecr:SetRepositoryPolicy",
+                        "ecr:InitiateLayerUpload",
+                        "ecr:PutImage",
+                        "ecr:BatchGetImage",
+                    ],
+                    [repositories],
+                ),
+            ]
+
         if layers:
             wanted.append((["lambda:GetLayerVersion"], layers))
 
@@ -444,6 +466,12 @@ class PermissionsCheck(Readiness):
                 f"ContextKeyName=iam:PermissionsBoundary,ContextKeyValues={spec.connected.boundary},ContextKeyType=string",
                 "ContextKeyName=iam:PassedToService,ContextKeyValues=lambda.amazonaws.com,ContextKeyType=string",
             ]
+
+            if spec.has_image:
+                context += [
+                    f"ContextKeyName=aws:RequestTag/{COMPANION_TAG},ContextKeyValues={spec.companion_stack},ContextKeyType=string",
+                    f"ContextKeyName=aws:ResourceTag/{COMPANION_TAG},ContextKeyValues={spec.companion_stack},ContextKeyType=string",
+                ]
 
         denied: list[str] = []
 
@@ -480,7 +508,12 @@ class PermissionsCheck(Readiness):
                 self.id,
                 False,
                 f"{role} may not: " + "; ".join(denied),
-                fix="widen the deploy role's policy (update the connect stack when it created the role)",
+                fix=(
+                    "update the connect stack: run the connect command again in AWS CloudShell "
+                    f"(`action-platform aws-lambda connect`, or Settings › Plugins › AWS Lambda); {NEWER_ROLE}"
+                    if spec.connected
+                    else "widen the deploy role's policy"
+                ),
             )
 
         return Check(self.id, True, f"{role} may deploy {stack}")

@@ -29,6 +29,12 @@ Both stacks deploy to `us-east-1` and trust the organizations already listed on 
 
 Without a deploy role, the plugins fall back to the AWS CLI credential chain (SSO, profile, instance role).
 
+Running the connect command again updates the stack in place and keeps its organizations and OIDC provider. A connection made before a release that widens the deploy role (1.7.0 adds ECR for image functions) needs that rerun: readiness fails on `aws.permissions`, names the denied actions and says to rerun `action-platform aws-lambda connect` in AWS CloudShell.
+
+### Image functions
+
+A function with `PackageType: Image` deploys with no configuration: `sam deploy --resolve-image-repos` keeps its ECR repository in a companion stack (`<stack>-<hash>-CompanionStack`). The deploy role may create, push to and delete only repositories whose `AwsSamCliCompanionStack` tag starts with the app's prefix; readiness simulates those actions only when the built template has an image function. `sam build` builds the image with docker, so the machine or worker that deploys needs a reachable docker daemon.
+
 ## aws/lambda options
 
 Set under `[deploy]` in `platform.toml`; `function` can also be set per scope under `[deploy.scopes.<scope>]`.
