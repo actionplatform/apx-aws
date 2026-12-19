@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.0 — 2026-12-19
+
+### Features
+- **lambda:** fail the deploy when template.yaml cannot take the runtime token (#69) (#70)
+
 ## v1.2.0 — 2026-12-19
 
 ### Features
