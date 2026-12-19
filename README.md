@@ -62,6 +62,10 @@ apx_aws/
 - The services `lambda_`, `amplify` and `ssm` are independent: none imports another.
 - `shared` knows no service: it imports none of them.
 
+## Runtime token on aws/lambda
+
+Every deploy the platform runs hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL` as the template parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, read by `sam deploy` from a private file removed after the deploy, never from the command line. The overlay's `template.yaml` declares both and maps them into the function's environment. A `template.yaml` made before 1.2.0 must add them by hand: see the overlay's `DEPLOY.md`, section "Runtime token". Needs SAM CLI 1.157 or later.
+
 ## Development
 
 ```bash
