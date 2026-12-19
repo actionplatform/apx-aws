@@ -65,7 +65,7 @@ Through a connected AWS account the stack is named `ap-<org>--<app>--<scope>` (`
 
 ```
 template.yaml        # SAM resources: function, HTTP API (a deps layer for Python)
-samconfig.toml       # dev / prod stacks
+samconfig.toml       # dev / prod stacks; optional on the platform, which derives the stack, bucket and capabilities without it
 Makefile             # sam build's recipe: ap-build package (ap-build sam-build without make)
 run.sh | lambda_handler.* | cmd/lambda/   # how the language's app is started on Lambda
 ```

@@ -4,7 +4,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from action_platform.core.context import Context
-from action_platform.core.exception import DeployError
 
 from apx_aws.lambda_.target import LambdaTarget
 from apx_aws.shared.account import Connected
@@ -36,9 +35,6 @@ class SamconfigOptionalTest(unittest.TestCase):
         self.assertEqual(self.connect().params, {})
         self.assertTrue(self.connect().stack.startswith("ap-org--app"))
 
-    def test_a_machine_deploy_still_needs_samconfig(self):
-        with self.assertRaises(DeployError) as raised:
-            self.spec.params
-
-        self.assertIn("samconfig.toml not found", str(raised.exception))
-        self.assertIn("connect the AWS account", str(raised.exception))
+    def test_a_machine_deploy_needs_no_samconfig(self):
+        self.assertEqual(self.spec.params, {})
+        self.assertEqual(self.spec.stack, f"{Path(self.tmp.name).name}-production")

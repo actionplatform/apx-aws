@@ -82,7 +82,7 @@ class SamCli(Sam):
             self.spec.stack,
         ]
 
-        if self.spec.config_env != "default":
+        if self.spec.config_env != "default" and self.spec.has_config:
             args += ["--config-env", self.spec.config_env]
 
         if self.spec.region:
