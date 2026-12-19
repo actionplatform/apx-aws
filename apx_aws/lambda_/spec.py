@@ -16,6 +16,7 @@ from action_platform.plugins import machine_env
 
 from apx_aws.lambda_ import architecture
 from apx_aws.lambda_.limits import FUNCTION_SUFFIX, function_name, stack_name
+from apx_aws.lambda_.workload import BUILT
 from apx_aws.shared.account import Connected, connected_account
 from apx_aws.shared.env import ref_in, repository_in
 from apx_aws.shared.files import Disk, Files
@@ -30,6 +31,12 @@ DEFAULT_SCOPE = "dev"
 REGION_ENV = "AP_AWS_LAMBDA_REGION"
 IAM = "CAPABILITY_IAM"
 NAMED_IAM = "CAPABILITY_NAMED_IAM"
+AUTO_EXPAND = "CAPABILITY_AUTO_EXPAND"
+SERVERLESS_TRANSFORM = "AWS::Serverless-2016-10-31"
+IAM_RESOURCE = re.compile(r"^\s*Type:\s*['\"]?AWS::(IAM|Serverless)::", re.M)
+IMAGE = re.compile(r"^\s*PackageType:\s*['\"]?Image['\"]?\s*$", re.M)
+TRANSFORM = re.compile(r"^Transform:[ \t]*(.*)$", re.M)
+LIST_ITEM = re.compile(r"^[ \t]+-[ \t]*['\"]?([^'\"\s]+)")
 NAMED_RESOURCE = re.compile(
     r"^\s*(RoleName|UserName|GroupName|InstanceProfileName|ManagedPolicyName):",
     re.M,
@@ -163,16 +170,12 @@ class Spec:
         return self.options.scope_option(self.scope, "stage") or self.scope
 
     @property
+    def has_config(self) -> bool:
+        return self.files.exists(self.options.config)
+
+    @property
     def params(self) -> dict[str, Any]:
-        if not self.files.exists(self.options.config):
-            if self.connected:
-                return {}
-
-            raise DeployError(
-                f"{self.options.config} not found: connect the AWS account in the AWS Lambda plugin, "
-                "or apply the aws/lambda overlay and fill it for a deploy from a machine"
-            )
-
+        """The stage's samconfig.toml parameters; samconfig.toml is optional, so none without it."""
         return self.file_params
 
     @property
@@ -190,6 +193,9 @@ class Spec:
         if self.connected:
             return stack_name(self.connected.naming, self.owner or DEFAULT_SCOPE)
 
+        if not self.has_config:
+            return self.default_stack
+
         stack = self.params.get("stack_name")
 
         if not stack:
@@ -198,6 +204,15 @@ class Spec:
             )
 
         return stack
+
+    @property
+    def default_stack(self) -> str:
+        """`<app>-<scope>` for a repository without samconfig.toml: the platform's app name, else the directory's."""
+        name = self.ref.app if self.ref and self.ref.app else self.root.name
+        stack = re.sub(r"[^A-Za-z0-9-]+", "-", f"{name}-{self.owner or DEFAULT_SCOPE}")
+        stack = stack.strip("-")
+
+        return stack if stack[:1].isalpha() else f"app-{stack}"
 
     @property
     def region(self) -> str | None:
@@ -210,9 +225,31 @@ class Spec:
         )
 
     @property
-    def needed_capability(self) -> str:
-        """`CAPABILITY_NAMED_IAM` when the template gives an IAM resource a name of its own, else `CAPABILITY_IAM`."""
-        return NAMED_IAM if NAMED_RESOURCE.search(self.template_text) else IAM
+    def deployed_template_text(self) -> str:
+        """The template `sam deploy` takes: the one `sam build` left when it is on disk, else template.yaml."""
+        built = self.local / BUILT if self.local is not None else None
+
+        if built is not None and built.is_file():
+            return built.read_text(encoding="utf-8")
+
+        return self.template_text
+
+    @property
+    def needed_capabilities(self) -> list[str]:
+        """What the template needs: `CAPABILITY_IAM` for IAM resources or SAM resources that make roles, `CAPABILITY_NAMED_IAM` for IAM resources with names of their own, `CAPABILITY_AUTO_EXPAND` for a macro other than the SAM transform."""
+        text = self.deployed_template_text
+        needed = []
+
+        if IAM_RESOURCE.search(text):
+            needed.append(IAM)
+
+        if NAMED_RESOURCE.search(text):
+            needed.append(NAMED_IAM)
+
+        if any(name != SERVERLESS_TRANSFORM for name in transforms(text)):
+            needed.append(AUTO_EXPAND)
+
+        return needed
 
     @property
     def declared_capabilities(self) -> list[str]:
@@ -225,34 +262,46 @@ class Spec:
         return [str(item) for item in value or []]
 
     @property
-    def capabilities(self) -> list[str]:
-        """`--capabilities` for a deploy whose samconfig.toml sets none."""
-        if self.declared_capabilities:
-            return []
-
-        return ["--capabilities", *dict.fromkeys([IAM, self.needed_capability])]
-
-    @property
-    def covered(self) -> bool:
-        """Whether the capabilities the deploy runs with include the one the template needs."""
+    def missing_capabilities(self) -> list[str]:
         declared = self.declared_capabilities
 
-        if not declared:
-            return True
+        return [
+            c
+            for c in self.needed_capabilities
+            if c not in declared and not (c == IAM and NAMED_IAM in declared)
+        ]
 
-        return NAMED_IAM in declared or (
-            self.needed_capability == IAM and IAM in declared
-        )
+    @property
+    def capabilities(self) -> list[str]:
+        """`--capabilities` when the template needs one samconfig.toml does not set: samconfig.toml's own plus the missing ones, since the flag replaces the file's."""
+        missing = self.missing_capabilities
+
+        if not missing:
+            return []
+
+        return [
+            "--capabilities",
+            *dict.fromkeys([*self.declared_capabilities, *missing]),
+        ]
 
     @property
     def artifacts(self) -> list[str]:
-        """`--resolve-s3` unless samconfig.toml names a bucket or already resolves one."""
+        """`--resolve-s3` unless samconfig.toml names a bucket or already resolves one, and `--resolve-image-repos` for a template with an image function unless samconfig.toml names the repositories or already resolves them."""
         params = self.file_params
+        args = []
 
-        if params.get("s3_bucket") or params.get("resolve_s3"):
-            return []
+        if not (params.get("s3_bucket") or params.get("resolve_s3")):
+            args.append("--resolve-s3")
 
-        return ["--resolve-s3"]
+        if (
+            IMAGE.search(self.deployed_template_text)
+            and not params.get("image_repository")
+            and not params.get("image_repositories")
+            and not params.get("resolve_image_repos")
+        ):
+            args.append("--resolve-image-repos")
+
+        return args
 
     @property
     def overrides(self) -> list[str]:
@@ -416,3 +465,33 @@ def _connected(ctx: Context, options: Options) -> Connected | None:
         return None
 
     return connected_account(ctx, role, options.app)
+
+
+def transforms(text: str) -> list[str]:
+    """The macros the template's top-level `Transform` names, one or a list."""
+    match = TRANSFORM.search(text)
+
+    if match is None:
+        return []
+
+    value = match.group(1).strip()
+
+    if value.startswith("["):
+        return [
+            v.strip(" '\"") for v in value.strip("[]").split(",") if v.strip(" '\"")
+        ]
+
+    if value:
+        return [value.strip("'\"")]
+
+    names = []
+
+    for line in text[match.end() :].splitlines()[1:]:
+        item = LIST_ITEM.match(line)
+
+        if item is None:
+            break
+
+        names.append(item.group(1))
+
+    return names

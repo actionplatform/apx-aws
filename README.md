@@ -47,6 +47,10 @@ Rollback depends on the stack status:
 
 A scope that `[deploy.scopes]` does not map uses the `default` samconfig environment (`prod` only for the scope named `prod`) and passes its own name as `Stage`. Map `config_env` and `stage` for a scope such as `prod-lambda`.
 
+## samconfig.toml is optional on aws/lambda
+
+A repository needs no `samconfig.toml`. Without one the stack is the connected account's name, else `<app>-<scope>`; the region comes from `region` under `[deploy]` (or the connection); the deploy passes `--resolve-s3`, `--resolve-image-repos` when the built template has a `PackageType: Image` function, and the capabilities the built template needs (`CAPABILITY_IAM` for IAM or SAM resources, `CAPABILITY_NAMED_IAM` for named IAM resources, `CAPABILITY_AUTO_EXPAND` for a macro other than the SAM transform). A `samconfig.toml` that exists still wins: its stack name, bucket, image repositories and capabilities are kept, and the deploy only adds a capability it lacks.
+
 ## Layout
 
 ```

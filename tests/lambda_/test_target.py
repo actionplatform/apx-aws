@@ -104,8 +104,6 @@ class LambdaTargetTest(unittest.TestCase):
                 "prod",
                 "--region",
                 "us-east-1",
-                "--capabilities",
-                "CAPABILITY_IAM",
                 "--resolve-s3",
                 "--parameter-overrides",
                 "Stage=prod",
@@ -143,10 +141,13 @@ class LambdaTargetTest(unittest.TestCase):
 
         self.assertIsNone(LambdaTarget().lock_key(self.ctx("dev")))
 
-    def test_lock_key_is_none_without_a_samconfig(self):
+    def test_without_a_samconfig_the_lock_key_is_the_derived_stack(self):
         (self.root / "samconfig.toml").unlink()
 
-        self.assertIsNone(LambdaTarget().lock_key(self.ctx("dev")))
+        stack = LambdaTarget().lock_key(self.ctx("dev"))
+
+        self.assertTrue(stack.endswith("-dev"))
+        self.assertRegex(stack, r"^[A-Za-z][A-Za-z0-9-]*$")
 
     def test_a_scope_without_a_mapping_keeps_the_default_environment_and_stage(self):
         target = LambdaTarget(scopes={"prod-lambda": {"config_env": "prod"}})
@@ -584,7 +585,7 @@ class LambdaTargetTest(unittest.TestCase):
         self.assertNotIn("resources", d.details)
 
     def test_without_the_overlay_it_says_so(self):
-        (self.root / "samconfig.toml").unlink()
+        (self.root / "template.yaml").unlink()
 
         with self.fake(), self.assertRaises(DeployError) as caught:
             LambdaTarget().preflight(self.ctx())
