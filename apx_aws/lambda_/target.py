@@ -15,7 +15,7 @@ from action_platform.core.language_runtime import RuntimeVersion
 from action_platform.plugins import machine_env
 from action_platform.runtime.logging import emit
 
-from apx_aws.lambda_ import native, versions
+from apx_aws.lambda_ import native, versions, workload
 from apx_aws.lambda_.abc import Alias, Labelling, Sam, Stack
 from apx_aws.lambda_.alias import LambdaAlias
 from apx_aws.lambda_.checks import (
@@ -111,6 +111,23 @@ class LambdaTarget(DeployTarget):
             main_scope=main_scope,
             shared_scopes=tuple(shared_scopes),
         )
+        self._workload: dict[str, str] = {}
+
+    def environment(self, ctx: Context, variables: dict[str, str]) -> None:
+        """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`); kept in memory, never logged."""
+        self._workload = dict(variables)
+
+    def _parameters(self, spec: Spec, variables: dict[str, str]) -> dict[str, str]:
+        values = workload.parameters(variables)
+        absent = workload.missing(spec.template_text, values)
+
+        if absent:
+            emit(
+                f"aws/lambda: template.yaml declares no {', '.join(absent)} parameter, so the function "
+                "does not get that value: add it as the aws/lambda overlay's DEPLOY.md shows"
+            )
+
+        return {k: v for k, v in values.items() if k not in absent}
 
     @classmethod
     def runtimes(cls, language: str) -> list[RuntimeVersion]:
@@ -270,6 +287,7 @@ class LambdaTarget(DeployTarget):
         ]
 
     def deploy(self, ctx: Context, prune: bool = True) -> DeployResult:
+        variables, self._workload = self._workload, {}
         shell.require("sam", HINT)
         spec = self.spec(ctx)
         spec.deployable()
@@ -292,7 +310,7 @@ class LambdaTarget(DeployTarget):
         parts.stack.clear_failed_creation()
 
         try:
-            parts.sam.deploy()
+            parts.sam.deploy(self._parameters(spec, variables))
         except DeployError as e:
             reason = parts.stack.failure()
 

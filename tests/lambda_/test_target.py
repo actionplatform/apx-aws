@@ -783,7 +783,7 @@ class PartsTest(unittest.TestCase):
             def build(self):
                 self.done.append("build")
 
-            def deploy(self):
+            def deploy(self, parameters=None):
                 self.done.append("deploy")
 
             def delete(self):

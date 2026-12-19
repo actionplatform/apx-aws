@@ -10,6 +10,7 @@ from pathlib import Path
 
 from action_platform.core.language_runtime import configured, parsed
 
+from apx_aws.lambda_ import workload
 from apx_aws.lambda_.abc import Sam
 from apx_aws.lambda_.checks import managed
 from apx_aws.lambda_.spec import TEMPLATE, Spec
@@ -62,7 +63,16 @@ class SamCli(Sam):
 
         return {**(self.env or os.environ), "AP_PYTHON": runtime.removeprefix("python")}
 
-    def deploy(self) -> None:
+    def deploy(self, parameters: dict[str, str] | None = None) -> None:
+        """`parameters` reach the template through a short-lived file named after the other overrides, never through the command line."""
+        if not parameters:
+            shell.run(self._deploy_args(), cwd=self.spec.root, env=self.env)
+            return
+
+        with workload.overrides_file(parameters) as source:
+            shell.run(self._deploy_args(source), cwd=self.spec.root, env=self.env)
+
+    def _deploy_args(self, source: str | None = None) -> list[str]:
         args = [
             *self._sam(),
             "deploy",
@@ -80,9 +90,15 @@ class SamCli(Sam):
 
         args += self.spec.capabilities
         args += self.spec.artifacts
-        args += self.spec.overrides
+        overrides = list(self.spec.overrides)
+
+        if source:
+            overrides = (overrides or ["--parameter-overrides"]) + [source]
+
+        args += overrides
         args += self.spec.tags
-        shell.run(args, cwd=self.spec.root, env=self.env)
+
+        return args
 
     def delete(self) -> None:
         args = [*self._sam(), "delete", "--no-prompts", "--stack-name", self.spec.stack]
