@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from pathlib import Path
 from urllib import error, request
 
 from action_platform.core.exception import DeployError
@@ -127,6 +132,23 @@ class Hosting:
             f"{line}\n{history}" if line else history,
         )
 
+    def set_environment(self, app: App, branch: str, variables: dict[str, str]) -> None:
+        """The branch's environment variables merged with `variables`: its own kept, the handed ones refreshed; the values travel in a private file, never on the command line."""
+        current = (
+            self.aws("get-branch", "--app-id", app.id, "--branch-name", branch).get(
+                "branch"
+            )
+            or {}
+        ).get("environmentVariables") or {}
+        request_ = {
+            "appId": app.id,
+            "branchName": branch,
+            "environmentVariables": {**current, **variables},
+        }
+
+        with private_json(request_) as source:
+            self.aws("update-branch", "--cli-input-json", source)
+
     def jobs(self, app: App, branch: str) -> list[dict]:
         return (
             self.aws(
@@ -217,6 +239,21 @@ class Hosting:
             )
             or []
         )
+
+
+@contextmanager
+def private_json(body: dict) -> Iterator[str]:
+    """`file://<path>` of `body` as JSON in a file created with mode 0600, deleted on the way out whatever happens."""
+    fd, path = tempfile.mkstemp(prefix="apx-amplify-", suffix=".json")
+
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(body, out)
+
+        yield "file://" + Path(path).as_posix()
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(path)
 
 
 def app_of(row: dict) -> App:
