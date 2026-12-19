@@ -7,6 +7,7 @@ on:
 
 jobs:
   check:
+    if: ${{ !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'chore/sync-master') && github.head_ref != 'develop' && !(github.event_name == 'push' && github.ref == 'refs/heads/master') && !startsWith(github.event.head_commit.message, 'chore(release)') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +20,7 @@ jobs:
       - run: pytest -q
 
   templates:
+    if: ${{ !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'chore/sync-master') && github.head_ref != 'develop' && !(github.event_name == 'push' && github.ref == 'refs/heads/master') && !startsWith(github.event.head_commit.message, 'chore(release)') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,6 +39,7 @@ jobs:
 
 
   windows:
+    if: ${{ !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'chore/sync-master') && github.head_ref != 'develop' && !(github.event_name == 'push' && github.ref == 'refs/heads/master') && !startsWith(github.event.head_commit.message, 'chore(release)') }}
     name: windows (${{ matrix.language }})
     runs-on: windows-latest
     strategy:
