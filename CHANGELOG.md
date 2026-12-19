@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.1 — 2026-12-19
+
+### Bug Fixes
+- **lambda:** keep the repository's samconfig when sam deploy runs on the built template (#84) (#85)
+
 ## v1.5.0 — 2026-12-19
 
 ### Features
