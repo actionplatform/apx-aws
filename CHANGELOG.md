@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1.2 — 2026-12-19
+
+### Bug Fixes
+- **lambda:** a connected account needs no samconfig.toml (#48) (#49)
+- **lambda:** the deploy workflow is dispatched, never started by a push (#46) (#47)
+- align the platform.toml scope with the hosted platform (#44) (#45)
+
+### CI
+- publish through workflow_dispatch on the release tag (#42)
+
+### Chores
+- **platform:** declare scopes and the deploy target (#42)
+
 ## v1.1.1 — 2026-12-15
 
 ### Bug Fixes
