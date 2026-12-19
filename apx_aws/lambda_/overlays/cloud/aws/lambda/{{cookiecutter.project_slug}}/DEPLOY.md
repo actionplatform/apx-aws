@@ -24,7 +24,7 @@ The route is `/health` — API Gateway reserves `/ping` on `execute-api` and ans
 
 Every deploy Action Platform runs mints a runtime token for the app and hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`. They travel as the template parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, which `sam deploy` reads from a file only the deploy's user can read, removed once the deploy ends, and `template.yaml` maps into the function's environment. A `sam deploy` run by hand or by CI leaves them empty.
 
-A `template.yaml` made before the overlay declared them needs both, or the function never gets the values (the deploy log says which one is missing). Under `Parameters:`:
+A `template.yaml` made before the overlay declared them needs both, with their mapping: until then every platform deploy fails before `sam build` with an error naming what is missing. Under `Parameters:`:
 
 ```yaml
   ApRuntimeToken:

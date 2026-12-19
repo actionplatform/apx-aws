@@ -26,9 +26,29 @@ def declared(template_text: str, name: str) -> bool:
     return re.search(rf"^\s+{re.escape(name)}:\s*$", template_text, re.M) is not None
 
 
+def mapped(template_text: str, variable: str, name: str) -> bool:
+    pattern = rf"^\s+{re.escape(variable)}:\s*!Ref\s+{re.escape(name)}\s*$"
+
+    return re.search(pattern, template_text, re.M) is not None
+
+
 def missing(template_text: str, values: dict[str, str]) -> list[str]:
-    """The parameters in `values` that template.yaml does not declare: CloudFormation refuses an override for one."""
-    return [name for name in values if not declared(template_text, name)]
+    """What template.yaml lacks to take `values`: a parameter it does not declare, or one the function's environment does not map."""
+    absent: list[str] = []
+
+    for variable, name in PARAMETERS.items():
+        if name not in values:
+            continue
+
+        if not declared(template_text, name):
+            absent.append(f"the {name} parameter")
+
+        if not mapped(template_text, variable, name):
+            absent.append(
+                f"{variable}: !Ref {name} under the function's Environment.Variables"
+            )
+
+    return absent
 
 
 @contextmanager
