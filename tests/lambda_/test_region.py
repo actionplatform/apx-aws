@@ -8,9 +8,11 @@ from action_platform.core.context import Check, Context
 
 from apx_aws.lambda_.checks import RegionCheck
 from apx_aws.lambda_.plugin import AwsLambdaPlugin
+from apx_aws.lambda_.sam import SamCli
 from apx_aws.lambda_.spec import REGION_ENV
 from apx_aws.lambda_.target import LambdaTarget
-from apx_aws.shared import credentials
+from apx_aws.shared import credentials, shell
+from apx_aws.shared.abc import Access
 from apx_aws.shared.account import Connected
 from apx_aws.shared.credentials import ConnectedAccount, with_region
 from apx_aws.shared.naming import Prefix
@@ -117,7 +119,7 @@ class RegionEnvTest(RegionTest):
     def test_the_resolved_region_reaches_the_tools_environment(self):
         self.assertEqual(
             with_region(GRANTED, "eu-west-1"),
-            {**GRANTED, "AWS_DEFAULT_REGION": "eu-west-1"},
+            {**GRANTED, "AWS_DEFAULT_REGION": "eu-west-1", "AWS_REGION": "eu-west-1"},
         )
 
     def test_no_region_leaves_the_environment_alone(self):
@@ -140,6 +142,26 @@ class RegionEnvTest(RegionTest):
 
         self.assertEqual(assume.call_args.args[3], "ap-south-1")
         self.assertEqual(access.env["AWS_DEFAULT_REGION"], "ap-south-1")
+        self.assertEqual(access.env["AWS_REGION"], "ap-south-1")
+
+    def test_sam_deploy_gets_the_deploy_region_without_a_samconfig(self):
+        spec = replace(
+            self.spec(region="us-east-1"),
+            connected=Connected(
+                role="arn:aws:iam::123456789012:role/action-platform/ActionPlatformDeploy",
+                naming=Prefix("ap-org--app-"),
+            ),
+        )
+        calls: list[list[str]] = []
+
+        with mock.patch.multiple(
+            shell,
+            run=lambda args, cwd=None, env=None: calls.append(args) or "",
+            require=lambda tool, hint: ["sam"],
+        ):
+            SamCli(spec, Access(env={})).deploy()
+
+        self.assertEqual(calls[0][calls[0].index("--region") + 1], "us-east-1")
 
 
 class PluginOptionTest(unittest.TestCase):

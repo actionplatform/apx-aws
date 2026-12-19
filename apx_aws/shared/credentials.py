@@ -64,11 +64,11 @@ class ConnectedAccount(Credentials):
 
 
 def with_region(env: dict[str, str], region: str | None) -> dict[str, str]:
-    """`env` with `AWS_DEFAULT_REGION` set to the resolved region, so `aws` and `sam` find it without a flag."""
+    """`env` with `AWS_DEFAULT_REGION` and `AWS_REGION` set to the resolved region, so `aws` and `sam` find it without a flag."""
     if not region:
         return env
 
-    return {**env, "AWS_DEFAULT_REGION": region}
+    return {**env, "AWS_DEFAULT_REGION": region, "AWS_REGION": region}
 
 
 def credentials_for(ctx: Context, spec: AccountSpec) -> Credentials:
