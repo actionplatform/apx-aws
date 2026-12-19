@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.8.0 — 2026-12-19
+
+### Features
+- **lambda:** readiness check for a docker daemon when the template has an image function (#109) (#110)
+
 ## v1.7.0 — 2026-12-19
 
 ### Features
