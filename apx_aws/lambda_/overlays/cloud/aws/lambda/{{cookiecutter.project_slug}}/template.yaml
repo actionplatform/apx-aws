@@ -52,15 +52,6 @@ Parameters:
   ActionPlatformPrefix:
     Type: String
     Default: ''
-  ApRuntimeToken:
-    Type: String
-    Default: ''
-    NoEcho: true
-    Description: The runtime token Action Platform mints on every deploy it runs (AP_RUNTIME_TOKEN). Empty outside the platform.
-  ApApiUrl:
-    Type: String
-    Default: ''
-    Description: The Action Platform API the runtime token is for (AP_API_URL). Empty outside the platform.
 
 Conditions:
   IsProd: !Equals [!Ref Stage, prod]
@@ -116,8 +107,6 @@ Resources:
           PORT: "8080"
           AWS_LWA_PORT: "8080"
           AWS_LWA_READINESS_CHECK_PATH: /health
-          AP_RUNTIME_TOKEN: !Ref ApRuntimeToken
-          AP_API_URL: !Ref ApApiUrl
 {%- if cookiecutter.language not in ["go", "php", "rust", "csharp"] %}
           AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
 {%- endif %}

@@ -22,26 +22,7 @@ The route is `/health` — API Gateway reserves `/ping` on `execute-api` and ans
 
 ## Runtime token
 
-Every deploy Action Platform runs mints a runtime token for the app and hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`. They travel as the template parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, which `sam deploy` reads from a file only the deploy's user can read, removed once the deploy ends, and `template.yaml` maps into the function's environment. A `sam deploy` run by hand or by CI leaves them empty.
-
-A `template.yaml` made before the overlay declared them needs both, with their mapping: until then every platform deploy fails before `sam build` with an error naming what is missing. Under `Parameters:`:
-
-```yaml
-  ApRuntimeToken:
-    Type: String
-    Default: ''
-    NoEcho: true
-  ApApiUrl:
-    Type: String
-    Default: ''
-```
-
-and under the function's `Environment.Variables`:
-
-```yaml
-          AP_RUNTIME_TOKEN: !Ref ApRuntimeToken
-          AP_API_URL: !Ref ApApiUrl
-```
+Nothing to configure. On every deploy Action Platform runs, it mints a runtime token and hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`. After `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl` and the two variables (`Globals.Function` for SAM functions, each `AWS::Lambda::Function` directly) to the built template under `.aws-sam/build/`, never to `template.yaml`, and `sam deploy` reads the values from a file only the deploy's user can read, removed once the deploy ends. A template that already declares the parameters or the variables keeps its own. A `sam deploy` run by hand or by CI leaves them out.
 
 ## Local
 
