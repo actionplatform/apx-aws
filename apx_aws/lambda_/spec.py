@@ -4,6 +4,7 @@ The repository is read through `ctx.files` when the context has it: on the platf
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -235,6 +236,26 @@ class Spec:
         return self.template_text
 
     @property
+    def has_image(self) -> bool:
+        """Whether the template `sam deploy` takes has a `PackageType: Image` function."""
+        return IMAGE.search(self.deployed_template_text) is not None
+
+    @property
+    def companion_stack(self) -> str:
+        """The stack `sam deploy --resolve-image-repos` keeps the image repositories in, named as SAM names it."""
+        digest = hashlib.md5(self.stack.encode("utf-8"), usedforsecurity=False)
+
+        return f"{self.stack[:104]}-{digest.hexdigest()[:8]}-CompanionStack"
+
+    @property
+    def image_repositories(self) -> str:
+        """The repositories of the companion stack, as SAM names them: the stack without anything but lowercase letters and digits, then its hash."""
+        digest = hashlib.md5(self.stack.encode("utf-8"), usedforsecurity=False)
+        escaped = re.sub(r"[^a-z0-9]", "", self.stack.lower())
+
+        return f"{escaped}{digest.hexdigest()[:8]}/*"
+
+    @property
     def needed_capabilities(self) -> list[str]:
         """What the template needs: `CAPABILITY_IAM` for IAM resources or SAM resources that make roles, `CAPABILITY_NAMED_IAM` for IAM resources with names of their own, `CAPABILITY_AUTO_EXPAND` for a macro other than the SAM transform."""
         text = self.deployed_template_text
@@ -294,7 +315,7 @@ class Spec:
             args.append("--resolve-s3")
 
         if (
-            IMAGE.search(self.deployed_template_text)
+            self.has_image
             and not params.get("image_repository")
             and not params.get("image_repositories")
             and not params.get("resolve_image_repos")
