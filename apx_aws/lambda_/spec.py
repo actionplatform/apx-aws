@@ -156,8 +156,12 @@ class Spec:
     @property
     def params(self) -> dict[str, Any]:
         if not self.files.exists(self.options.config):
+            if self.connected:
+                return {}
+
             raise DeployError(
-                f"{self.options.config} not found: apply the aws/lambda overlay first"
+                f"{self.options.config} not found: connect the AWS account in the AWS Lambda plugin, "
+                "or apply the aws/lambda overlay and fill it for a deploy from a machine"
             )
 
         return (
