@@ -30,6 +30,9 @@ class AccountSpec(Protocol):
     @property
     def connected(self) -> Connected | None: ...
 
+    @property
+    def region(self) -> str | None: ...
+
 
 @dataclass(frozen=True)
 class Access:
