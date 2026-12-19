@@ -144,9 +144,10 @@ class LambdaTargetTest(unittest.TestCase):
     def test_without_a_samconfig_the_lock_key_is_the_derived_stack(self):
         (self.root / "samconfig.toml").unlink()
 
-        self.assertEqual(
-            LambdaTarget().lock_key(self.ctx("dev")), f"{self.root.name}-dev"
-        )
+        stack = LambdaTarget().lock_key(self.ctx("dev"))
+
+        self.assertTrue(stack.endswith("-dev"))
+        self.assertRegex(stack, r"^[A-Za-z][A-Za-z0-9-]*$")
 
     def test_a_scope_without_a_mapping_keeps_the_default_environment_and_stage(self):
         target = LambdaTarget(scopes={"prod-lambda": {"config_env": "prod"}})

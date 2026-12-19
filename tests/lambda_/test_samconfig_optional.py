@@ -14,8 +14,10 @@ class SamconfigOptionalTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name) / "shop"
+        root.mkdir()
         ctx = Context(
-            repo_root=Path(self.tmp.name),
+            repo_root=root,
             branch="main",
             next_version="1.0.0",
             stage="production",
@@ -37,4 +39,4 @@ class SamconfigOptionalTest(unittest.TestCase):
 
     def test_a_machine_deploy_needs_no_samconfig(self):
         self.assertEqual(self.spec.params, {})
-        self.assertEqual(self.spec.stack, f"{Path(self.tmp.name).name}-production")
+        self.assertEqual(self.spec.stack, "shop-production")
