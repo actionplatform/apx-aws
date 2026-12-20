@@ -8,8 +8,8 @@ from unittest import mock
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 
-from apx_aws.lambda_.checks import checks
-from apx_aws.lambda_.checks.checks import DockerCheck
+from apx_aws.lambda_.checks import tooling
+from apx_aws.lambda_.checks.tooling import DockerCheck
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import shell
 
@@ -59,11 +59,11 @@ class DockerCheckTest(unittest.TestCase):
 
         return (
             mock.patch.object(
-                checks.shutil,
+                tooling.shutil,
                 "which",
                 lambda tool: "/usr/bin/docker" if installed else None,
             ),
-            mock.patch.object(checks.subprocess, "run", run),
+            mock.patch.object(tooling.subprocess, "run", run),
         )
 
     def check(self, template: str, **docker):
@@ -105,8 +105,8 @@ class DockerCheckTest(unittest.TestCase):
             raise subprocess.TimeoutExpired(args, 20)
 
         with (
-            mock.patch.object(checks.shutil, "which", lambda tool: "/usr/bin/docker"),
-            mock.patch.object(checks.subprocess, "run", hang),
+            mock.patch.object(tooling.shutil, "which", lambda tool: "/usr/bin/docker"),
+            mock.patch.object(tooling.subprocess, "run", hang),
         ):
             check = DockerCheck().run(self.spec(IMAGE))
 
