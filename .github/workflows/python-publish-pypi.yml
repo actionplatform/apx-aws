@@ -39,7 +39,7 @@ jobs:
       - name: Build
         run: pipx run build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -52,7 +52,7 @@ jobs:
       name: pypi
       url: ${{ inputs.registry == 'testpypi' && 'https://test.pypi.org/p/apx-aws' || 'https://pypi.org/p/apx-aws' }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
