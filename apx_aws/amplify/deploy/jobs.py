@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from urllib import error, request
 
+import httpx
 from action_platform.core.exception import DeployError
 
 from apx_aws.amplify.abc import Jobs
@@ -91,13 +91,15 @@ class AmplifyJobs(Jobs):
 
 
 def upload(url: str, body: bytes) -> None:
-    req = request.Request(
-        url, data=body, method="PUT", headers={"Content-Type": "application/zip"}
-    )
-
     try:
-        with request.urlopen(req, timeout=300) as response:
-            if response.status >= 300:
-                raise DeployError(f"the zip upload answered {response.status}")
-    except error.URLError as e:
+        with httpx.Client(timeout=300) as client:
+            response = client.put(
+                url, content=body, headers={"Content-Type": "application/zip"}
+            )
+            response.raise_for_status()
+    except httpx.HTTPStatusError as e:
+        raise DeployError(
+            f"the zip upload failed: HTTP Error {e.response.status_code}"
+        ) from e
+    except httpx.HTTPError as e:
         raise DeployError(f"the zip upload failed: {e}") from e
