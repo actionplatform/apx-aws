@@ -7,10 +7,10 @@ from pathlib import Path
 
 from action_platform.abc import ConnectionCheck, Option, Options, Plugin, Surface
 
-from apx_aws.lambda_ import cli
-from apx_aws.lambda_.tools import register_tools
-from apx_aws.shared import connection
-from apx_aws.shared.connect import CLOUDSHELL, connect_command
+from apx_aws.lambda_.tools import cli
+from apx_aws.lambda_.tools.tools import register_tools
+from apx_aws.shared.account import connection
+from apx_aws.shared.account.connect import CLOUDSHELL, connect_command
 
 
 class AwsLambdaPlugin(Plugin):

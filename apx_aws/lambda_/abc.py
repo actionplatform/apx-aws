@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from action_platform.core.context import Check
 
-    from apx_aws.lambda_.spec import Spec
+    from apx_aws.lambda_.deploy.spec import Spec
 
 
 class Stack(ABC):

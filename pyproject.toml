@@ -22,8 +22,8 @@ aws-lambda = "apx_aws.lambda_:AwsLambdaPlugin"
 aws-amplify = "apx_aws.amplify:AwsAmplifyPlugin"
 
 [project.entry-points."action_platform.deploy_target"]
-"aws/lambda" = "apx_aws.lambda_.target:LambdaTarget"
-"aws/amplify" = "apx_aws.amplify.target:AmplifyTarget"
+"aws/lambda" = "apx_aws.lambda_.deploy.target:LambdaTarget"
+"aws/amplify" = "apx_aws.amplify.deploy.target:AmplifyTarget"
 
 [project.entry-points."action_platform.secret_backend"]
 aws-ssm = "apx_aws.ssm:SsmBackend"
