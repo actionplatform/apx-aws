@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from urllib import error, request
+
+import httpx
 
 from apx_aws.shared.abc import Health
 
@@ -33,9 +34,7 @@ class HttpHealth(Health):
 def get(url: str) -> int:
     """The status of a GET on `url`; 0 when nothing answered."""
     try:
-        with request.urlopen(request.Request(url), timeout=TIMEOUT) as response:
-            return response.status
-    except error.HTTPError as e:
-        return e.code
-    except (error.URLError, TimeoutError, OSError):
+        with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as client:
+            return client.get(url).status_code
+    except (httpx.HTTPError, OSError):
         return 0
