@@ -11,10 +11,12 @@ AWS for Action Platform. One package, three plugins:
 ## Install
 
 ```bash
-pip install apx-aws
+action-platform plugin install aws-lambda
+action-platform plugin install aws-amplify
+action-platform plugin install aws-ssm
 ```
 
-Requires Python 3.11+ and `action-platform>=0.88.0`. The AWS CLI, SAM CLI and boto3 install with the package.
+Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and `action-platform>=0.88.0`. The AWS CLI, SAM CLI and boto3 install with the package.
 
 ## Connect an AWS account
 
