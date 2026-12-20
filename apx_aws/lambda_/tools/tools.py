@@ -27,6 +27,44 @@ class Function(BaseModel):
     last_modified: Optional[str] = None
 
 
+def list_stacks(prefix: str, region: str | None) -> list[Stack]:
+    data = shell.aws(
+        "cloudformation",
+        "list-stacks",
+        "--stack-status-filter",
+        "CREATE_COMPLETE",
+        "UPDATE_COMPLETE",
+        "ROLLBACK_COMPLETE",
+        "UPDATE_ROLLBACK_COMPLETE",
+        region=region,
+    )
+
+    return [
+        Stack(
+            name=s["StackName"],
+            status=s["StackStatus"],
+            updated=s.get("LastUpdatedTime"),
+        )
+        for s in data.get("StackSummaries", [])
+        if s["StackName"].startswith(prefix)
+    ]
+
+
+def list_functions(prefix: str, region: str | None) -> list[Function]:
+    data = shell.aws("lambda", "list-functions", region=region)
+
+    return [
+        Function(
+            name=f["FunctionName"],
+            runtime=f.get("Runtime"),
+            memory=f.get("MemorySize"),
+            last_modified=f.get("LastModified"),
+        )
+        for f in data.get("Functions", [])
+        if f["FunctionName"].startswith(prefix)
+    ]
+
+
 def register_tools(mcp: Any) -> None:
     @mcp.tool(annotations=READ_ONLY)
     def stacks(
@@ -36,26 +74,7 @@ def register_tools(mcp: Any) -> None:
         region: Region = None,
     ) -> list[Stack]:
         """CloudFormation stacks — every aws/lambda deploy is one per stage."""
-        data = shell.aws(
-            "cloudformation",
-            "list-stacks",
-            "--stack-status-filter",
-            "CREATE_COMPLETE",
-            "UPDATE_COMPLETE",
-            "ROLLBACK_COMPLETE",
-            "UPDATE_ROLLBACK_COMPLETE",
-            region=region,
-        )
-
-        return [
-            Stack(
-                name=s["StackName"],
-                status=s["StackStatus"],
-                updated=s.get("LastUpdatedTime"),
-            )
-            for s in data.get("StackSummaries", [])
-            if s["StackName"].startswith(prefix)
-        ]
+        return list_stacks(prefix, region)
 
     @mcp.tool(annotations=READ_ONLY)
     def functions(
@@ -65,15 +84,4 @@ def register_tools(mcp: Any) -> None:
         region: Region = None,
     ) -> list[Function]:
         """Lambda functions and their runtime."""
-        data = shell.aws("lambda", "list-functions", region=region)
-
-        return [
-            Function(
-                name=f["FunctionName"],
-                runtime=f.get("Runtime"),
-                memory=f.get("MemorySize"),
-                last_modified=f.get("LastModified"),
-            )
-            for f in data.get("Functions", [])
-            if f["FunctionName"].startswith(prefix)
-        ]
+        return list_functions(prefix, region)

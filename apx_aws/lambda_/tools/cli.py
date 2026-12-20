@@ -76,26 +76,41 @@ def connect(
         else ",".join(trusted(stack_name, region, organization))
     )
     shell.run(
-        [
-            *shell.require("aws", "https://aws.amazon.com/cli/"),
-            "cloudformation",
-            "deploy",
-            "--template-file",
-            str(CONNECT_TEMPLATE),
-            "--stack-name",
-            stack_name,
-            "--region",
-            region,
-            "--capabilities",
-            "CAPABILITY_NAMED_IAM",
-            "--no-fail-on-empty-changeset",
-            "--parameter-overrides",
-            f"IssuerUrl={issuer.rstrip('/')}",
-            f"Organization={organization}",
-            f"OidcProviderArn={oidc_provider_arn}",
-            f"Organizations={more}",
-        ]
+        deploy_args(issuer, organization, region, stack_name, oidc_provider_arn, more)
     )
+    show_role(stack_name, region)
+
+
+def deploy_args(
+    issuer: str,
+    organization: str,
+    region: str,
+    stack_name: str,
+    oidc_provider_arn: str,
+    more: str,
+) -> list[str]:
+    return [
+        *shell.require("aws", "https://aws.amazon.com/cli/"),
+        "cloudformation",
+        "deploy",
+        "--template-file",
+        str(CONNECT_TEMPLATE),
+        "--stack-name",
+        stack_name,
+        "--region",
+        region,
+        "--capabilities",
+        "CAPABILITY_NAMED_IAM",
+        "--no-fail-on-empty-changeset",
+        "--parameter-overrides",
+        f"IssuerUrl={issuer.rstrip('/')}",
+        f"Organization={organization}",
+        f"OidcProviderArn={oidc_provider_arn}",
+        f"Organizations={more}",
+    ]
+
+
+def show_role(stack_name: str, region: str) -> None:
     data = shell.aws(
         "cloudformation", "describe-stacks", "--stack-name", stack_name, region=region
     )
