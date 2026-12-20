@@ -7,6 +7,7 @@ from typing import Any
 
 from action_platform.core.assume_role import AUDIENCE, denied, subject_of
 from action_platform.core.secrets import Identity, SecretBackendError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from apx_aws.ssm.settings import SsmSettings
 
@@ -76,7 +77,7 @@ class AssumedRole:
                 WebIdentityToken=token,
                 DurationSeconds=DURATION,
             )
-        except Exception as e:
+        except (BotoCoreError, ClientError) as e:
             raise RoleRefused(refusal(str(e), token, self.settings.role)) from e
 
         found = answer.get("Credentials") or {}
