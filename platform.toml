@@ -23,3 +23,6 @@ package = "apx-aws"
 name = "library-production"
 kind = "library"
 criticality = "medium"
+
+[gitflow.protection]
+enforce = true
