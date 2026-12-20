@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.9.1 — 2026-12-20
+
+### Refactoring
+- send requests through httpx instead of urllib (#125) (#126)
+
 ## v1.9.0 — 2026-12-20
 
 ### Refactoring
