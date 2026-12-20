@@ -5,6 +5,15 @@ description = "AWS for Action Platform: the aws/lambda and aws/amplify deploy ta
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
+keywords = ["aws", "lambda", "amplify", "ssm", "action-platform"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
 authors = [{ name = "Action Platform", email = "cloud@actionplatform.io" }]
 dependencies = [
   "action-platform>=0.88.0",
@@ -13,6 +22,10 @@ dependencies = [
   "aws-sam-cli>=1.157",
   "pyyaml>=6",
 ]
+
+[project.urls]
+Repository = "https://github.com/actionplatform/apx-aws"
+Issues = "https://github.com/actionplatform/apx-aws/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "import-linter>=2", "action-platform[mcp]"]
