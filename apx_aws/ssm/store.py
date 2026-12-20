@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from action_platform.core.secrets import SecretBackendError
+from botocore.exceptions import BotoCoreError, ClientError
 
 NOT_FOUND = "ParameterNotFound"
 PAGE = 50
@@ -40,7 +41,7 @@ class ParameterStore:
                 Overwrite=True,
                 Tier=self.tier,
             )
-        except Exception as e:
+        except (BotoCoreError, ClientError) as e:
             raise failure("PutParameter", name, e) from e
 
         return int(answer.get("Version") or 0)
@@ -48,7 +49,7 @@ class ParameterStore:
     def get(self, name: str) -> str | None:
         try:
             answer = self.ssm.get_parameter(Name=name, WithDecryption=True)
-        except Exception as e:
+        except (BotoCoreError, ClientError) as e:
             if code_of(e) == NOT_FOUND:
                 return None
 
@@ -59,7 +60,7 @@ class ParameterStore:
     def delete(self, name: str) -> bool:
         try:
             self.ssm.delete_parameter(Name=name)
-        except Exception as e:
+        except (BotoCoreError, ClientError) as e:
             if code_of(e) == NOT_FOUND:
                 return False
 
@@ -86,7 +87,7 @@ class ParameterStore:
         while True:
             try:
                 answer = self.ssm.describe_parameters(**args)
-            except Exception as e:
+            except (BotoCoreError, ClientError) as e:
                 raise failure("DescribeParameters", what, e) from e
 
             yield from answer.get("Parameters") or []

@@ -63,9 +63,9 @@ A repository needs no `samconfig.toml`. Without one the stack is the connected a
 
 ```
 apx_aws/
-  shared/    connect command, sessions, STS, ARNs, naming, labels, health checks
-  lambda_/   aws/lambda target, SAM build, overlays, CLI and MCP tools
-  amplify/   aws/amplify target, buildspec, hosting
+  shared/    account/ (connect, sessions, STS), naming/ (names, labels, ARNs), runtime/ (shell, files, health)
+  lambda_/   deploy/ (target, SAM build), checks/, observe/, tools/ (CLI and MCP), overlays
+  amplify/   deploy/ (target, buildspec, hosting), checks/
   ssm/       aws-ssm backend, store, paths, connect stack
 ```
 

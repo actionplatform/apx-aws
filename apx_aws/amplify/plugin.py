@@ -6,8 +6,8 @@ from collections.abc import Callable
 
 from action_platform.abc import ConnectionCheck, Option, Options, Plugin
 
-from apx_aws.shared import connection
-from apx_aws.shared.connect import CLOUDSHELL, connect_command
+from apx_aws.shared.account import connection
+from apx_aws.shared.account.connect import CLOUDSHELL, connect_command
 
 
 class AwsAmplifyPlugin(Plugin):

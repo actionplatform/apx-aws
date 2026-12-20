@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from apx_aws.shared.account import Connected
+    from apx_aws.shared.account.account import Connected
 
 
 class AccountOptions(Protocol):
