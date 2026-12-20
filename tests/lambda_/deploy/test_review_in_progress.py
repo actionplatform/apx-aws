@@ -7,7 +7,7 @@ from unittest import mock
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 
-from apx_aws.lambda_.checks.checks import StackStateCheck
+from apx_aws.lambda_.checks.stack import StackStateCheck
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell
 

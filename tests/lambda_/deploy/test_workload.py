@@ -10,7 +10,7 @@ from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from samcli.yamlhelper import yaml_parse
 
-from apx_aws.lambda_.deploy import target as target_module
+from apx_aws.lambda_.deploy import deployment as target_module
 from apx_aws.lambda_.deploy import workload
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell

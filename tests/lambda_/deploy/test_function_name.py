@@ -8,7 +8,8 @@ from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from action_platform.core.rollout.operations import OperationContext
 
-from apx_aws.lambda_.checks.checks import PermissionsCheck, StackNameCheck
+from apx_aws.lambda_.checks.permissions import PermissionsCheck
+from apx_aws.lambda_.checks.stack import StackNameCheck
 from apx_aws.lambda_.deploy.limits import function_name
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.lambda_.observe.labelling import StackLabelling
@@ -173,7 +174,10 @@ class FunctionNameTest(unittest.TestCase):
         spec = target.spec(ctx)
 
         with mock.patch.object(
-            type(spec), "tags", new_callable=mock.PropertyMock, return_value=["x"]
+            type(spec.args),
+            "tags",
+            new_callable=mock.PropertyMock,
+            return_value=["x"],
         ):
             StackLabelling(spec, Access(None)).apply()
 

@@ -85,7 +85,7 @@ class ObserverTest(unittest.TestCase):
 
     def test_no_identity_means_no_observer(self):
         with mock.patch(
-            "apx_aws.lambda_.deploy.target.credentials_for",
+            "apx_aws.lambda_.deploy.resolution.credentials_for",
             side_effect=DeployError("no AWS identity for this app"),
         ):
             self.assertIsNone(LambdaTarget().observer(Context(repo_root=self.root)))

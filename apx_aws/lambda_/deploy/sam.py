@@ -11,7 +11,7 @@ from pathlib import Path
 from action_platform.core.language_runtime import configured, parsed
 
 from apx_aws.lambda_.abc import Sam
-from apx_aws.lambda_.checks.checks import managed
+from apx_aws.lambda_.checks.runtime import managed
 from apx_aws.lambda_.deploy import workload
 from apx_aws.lambda_.deploy.spec import TEMPLATE, Spec
 from apx_aws.shared.abc import Access
@@ -82,15 +82,15 @@ class SamCli(Sam):
             self.spec.stack,
         ]
 
-        if self.spec.config_env != "default" and self.spec.has_config:
+        if self.spec.config_env != "default" and self.spec.config.exists:
             args += ["--config-env", self.spec.config_env]
 
         if self.spec.region:
             args += ["--region", self.spec.region]
 
-        args += self.spec.capabilities
-        args += self.spec.artifacts
-        overrides = list(self.spec.overrides)
+        args += self.spec.args.capabilities
+        args += self.spec.args.artifacts
+        overrides = list(self.spec.args.overrides)
 
         if source:
             overrides = (overrides or ["--parameter-overrides"]) + [source]
@@ -101,7 +101,7 @@ class SamCli(Sam):
                 args += ["--config-file", str(config.resolve())]
 
         args += overrides
-        args += self.spec.tags
+        args += self.spec.args.tags
 
         return args
 
@@ -123,6 +123,6 @@ class SamCli(Sam):
 
         with tempfile.TemporaryDirectory(prefix="apx-sam-") as folder:
             (Path(folder) / TEMPLATE).write_text(
-                self.spec.template_text, encoding="utf-8"
+                self.spec.template.text, encoding="utf-8"
             )
             shell.run(args, cwd=Path(folder), env=self.env)

@@ -9,7 +9,7 @@ from action_platform.core.context import Context
 from samcli.lib.bootstrap.companion_stack.data_types import CompanionStack, ECRRepo
 from samcli.yamlhelper import yaml_parse
 
-from apx_aws.lambda_.checks.checks import PermissionsCheck
+from apx_aws.lambda_.checks.permissions import PermissionsCheck
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.abc import Access
 from apx_aws.shared.account.account import Connected
@@ -95,9 +95,9 @@ class ImagePermissionsTest(unittest.TestCase):
         companion = CompanionStack(spec.stack)
         repo = ECRRepo(companion, "ApiFunction", "ApiFunction")
 
-        self.assertEqual(spec.companion_stack, companion.stack_name)
-        self.assertTrue(repo.physical_id.startswith(spec.image_repositories[:-1]))
-        self.assertTrue(spec.companion_stack.startswith("ap-acme--shop-"))
+        self.assertEqual(spec.args.companion_stack, companion.stack_name)
+        self.assertTrue(repo.physical_id.startswith(spec.args.image_repositories[:-1]))
+        self.assertTrue(spec.args.companion_stack.startswith("ap-acme--shop-"))
 
     def test_an_image_function_simulates_the_ecr_actions_with_the_companion_tag(self):
         check, calls = self.simulate(self.spec(IMAGE))

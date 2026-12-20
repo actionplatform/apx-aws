@@ -34,9 +34,9 @@ class SamconfigOptionalTest(unittest.TestCase):
         )
 
     def test_a_connected_account_names_its_stack_without_samconfig(self):
-        self.assertEqual(self.connect().params, {})
+        self.assertEqual(self.connect().config.params, {})
         self.assertTrue(self.connect().stack.startswith("ap-org--app"))
 
     def test_a_machine_deploy_needs_no_samconfig(self):
-        self.assertEqual(self.spec.params, {})
+        self.assertEqual(self.spec.config.params, {})
         self.assertEqual(self.spec.stack, "shop-production")

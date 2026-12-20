@@ -13,7 +13,7 @@ from action_platform.core.scaffold.catalog import Matrix, with_plugin_clouds
 from action_platform.plugins import Loaded, Plugins, PluginState, registry
 
 from apx_aws.lambda_ import AwsLambdaPlugin
-from apx_aws.lambda_.checks import checks as checks_module
+from apx_aws.lambda_.checks import template as checks_module
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell
 
@@ -123,7 +123,7 @@ class LambdaTargetTest(unittest.TestCase):
 
         self.assertEqual(spec.config_env, "prod")
         self.assertEqual(spec.stack, "shop-prod")
-        self.assertIn("Stage=prod", spec.overrides[1])
+        self.assertIn("Stage=prod", spec.args.overrides[1])
 
     def test_lock_key_is_the_stack_name_of_the_scope(self):
         self.assertEqual(LambdaTarget().lock_key(self.ctx("dev")), "shop-dev")
@@ -156,8 +156,8 @@ class LambdaTargetTest(unittest.TestCase):
         partial = target.spec(self.ctx("prod-lambda"))
 
         self.assertEqual(other.config_env, "default")
-        self.assertEqual(other.overrides[1], "Stage=dev")
-        self.assertEqual(partial.overrides[1], "Stage=prod-lambda")
+        self.assertEqual(other.args.overrides[1], "Stage=dev")
+        self.assertEqual(partial.args.overrides[1], "Stage=prod-lambda")
 
     def test_a_stack_left_in_rollback_complete_is_deleted_before_the_deploy(self):
         target = LambdaTarget()

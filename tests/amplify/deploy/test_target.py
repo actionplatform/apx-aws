@@ -14,7 +14,7 @@ from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 
 from apx_aws.amplify import AwsAmplifyPlugin
-from apx_aws.amplify.deploy import buildspec, hosting
+from apx_aws.amplify.deploy import buildspec, jobs
 from apx_aws.amplify.deploy.spec import Options, Spec
 from apx_aws.amplify.deploy.target import AmplifyTarget, tag_of
 from apx_aws.shared.runtime import health, shell
@@ -173,7 +173,7 @@ class Base(unittest.TestCase):
         for patcher in (
             mock.patch.object(health, "get", lambda url: 200),
             mock.patch.object(
-                hosting, "upload", lambda url, body: self.uploads.append(body)
+                jobs, "upload", lambda url, body: self.uploads.append(body)
             ),
             mock.patch.object(
                 shell, "require", lambda tool, hint: [f"/usr/bin/{tool}"]
@@ -632,7 +632,7 @@ class EnvironmentTest(Base):
 
         with (
             self.run_with(fake),
-            mock.patch("apx_aws.amplify.deploy.target.emit", logged.append),
+            mock.patch("apx_aws.amplify.deploy.publisher.emit", logged.append),
             mock.patch("apx_aws.shared.runtime.shell.emit", logged.append),
         ):
             result = target.deploy(self.ctx())

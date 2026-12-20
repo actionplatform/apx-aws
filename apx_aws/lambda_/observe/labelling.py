@@ -24,7 +24,7 @@ class StackLabelling(Labelling):
         self.access = access
 
     def apply(self) -> None:
-        if self.spec.takes_labels or not self.spec.tags:
+        if self.spec.template.takes_labels or not self.spec.args.tags:
             return
 
         try:

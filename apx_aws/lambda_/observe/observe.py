@@ -76,40 +76,43 @@ class CloudWatchObserver(ObserveDriver):
         lines: list[LogLine] = []
 
         for group in self.log_groups():
-            args = [
-                "logs",
-                "filter-log-events",
-                "--log-group-name",
-                group,
-                "--start-time",
-                str(start),
-                "--max-items",
-                str(query.limit),
-            ]
-
-            if query.filter:
-                args += ["--filter-pattern", query.filter]
-
-            try:
-                events = self._aws(*args).get("events", [])
-            except DeployError as e:
-                if not unreadable(e):
-                    raise
-
-                continue
-
-            for event in events:
-                lines.append(
-                    LogLine(
-                        timestamp=int(event.get("timestamp") or 0),
-                        message=(event.get("message") or "").rstrip("\n"),
-                        stream=event.get("logStreamName") or "",
-                    )
-                )
+            lines += self._events(group, start, query)
 
         lines.sort(key=lambda line: line.timestamp)
 
         return lines[: query.limit]
+
+    def _events(self, group: str, start: int, query: ObserveQuery) -> list[LogLine]:
+        args = [
+            "logs",
+            "filter-log-events",
+            "--log-group-name",
+            group,
+            "--start-time",
+            str(start),
+            "--max-items",
+            str(query.limit),
+        ]
+
+        if query.filter:
+            args += ["--filter-pattern", query.filter]
+
+        try:
+            events = self._aws(*args).get("events", [])
+        except DeployError as e:
+            if not unreadable(e):
+                raise
+
+            return []
+
+        return [
+            LogLine(
+                timestamp=int(event.get("timestamp") or 0),
+                message=(event.get("message") or "").rstrip("\n"),
+                stream=event.get("logStreamName") or "",
+            )
+            for event in events
+        ]
 
     def _alarms(self, names: list[str]) -> list[dict]:
         """The alarms of `names`; when one of them is refused, each is asked alone and the refused ones are left out."""
