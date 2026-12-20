@@ -77,7 +77,7 @@ class LambdaOperations(TargetOperations):
             parts = self.target.parts(spec, access)
             result = step(ctx, spec, parts)
 
-            if result.ok and step.__name__ in MOVES and spec.takes_alias:
+            if result.ok and step.__name__ in MOVES and spec.template.takes_alias:
                 self._observe(ctx, parts, result)
         except DeployError as e:
             result = OperationResult(False, str(e)[-500:])
@@ -110,7 +110,7 @@ class LambdaOperations(TargetOperations):
         )
 
     def _weighted(self, spec) -> None:
-        if not spec.takes_alias:
+        if not spec.template.takes_alias:
             raise DeployError(f"{NO_ALIAS}. To fix: {ALIAS_FIX}")
 
     def _replace(self, ctx, spec, parts) -> OperationResult:
@@ -128,7 +128,7 @@ class LambdaOperations(TargetOperations):
     def _deploy_new(self, ctx, spec, parts) -> OperationResult:
         weight = int(ctx.params.get("weight", 100))
 
-        if not spec.takes_alias:
+        if not spec.template.takes_alias:
             if weight < 100:
                 self._weighted(spec)
 
@@ -214,7 +214,7 @@ class LambdaOperations(TargetOperations):
         )
 
     def _retire_old(self, ctx, spec, parts) -> OperationResult:
-        if not spec.takes_alias:
+        if not spec.template.takes_alias:
             return OperationResult(
                 True, "no live alias: $LATEST serves, nothing to retire"
             )

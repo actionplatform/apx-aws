@@ -50,7 +50,7 @@ class ArchitectureTest(unittest.TestCase):
         return Spec.of(ctx, Options())
 
     def overrides(self, spec: Spec) -> list[str]:
-        return spec.overrides[1].split()
+        return spec.args.overrides[1].split()
 
     def test_node_deploys_on_the_build_host_arch(self):
         overrides = self.overrides(self.spec("node", DECLARED))
@@ -63,13 +63,13 @@ class ArchitectureTest(unittest.TestCase):
             with self.subTest(language=language):
                 spec = self.spec(language, DECLARED)
 
-                self.assertIsNone(spec.architecture)
+                self.assertIsNone(spec.template.architecture)
                 self.assertNotIn("Architecture=x86_64", self.overrides(spec))
 
     def test_a_template_without_the_parameter_gets_no_override(self):
         spec = self.spec("node", FIXED)
 
-        self.assertIsNone(spec.architecture)
+        self.assertIsNone(spec.template.architecture)
         self.assertNotIn("Architecture=x86_64", self.overrides(spec))
 
     def test_readiness_skips_languages_that_cross_build(self):

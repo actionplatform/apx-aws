@@ -201,7 +201,7 @@ class LambdaTarget(DeployTarget):
         if reason is not None:
             raise DeployError(reason)
 
-        if not spec.has_template:
+        if not spec.template.exists:
             raise DeployError(
                 "template.yaml not found: apply the aws/lambda overlay first"
             )
@@ -326,7 +326,7 @@ class LambdaTarget(DeployTarget):
         stack = spec.stack
         parts = self.parts(spec, self.credentials(ctx, spec).access(spec))
 
-        if spec.connected and not spec.takes_boundary:
+        if spec.connected and not spec.template.takes_boundary:
             raise DeployError(
                 "template.yaml lacks the PermissionsBoundaryArn or RolePath parameter, so the execution role "
                 "would land outside what a connected account may create: apply the aws/lambda overlay again "
@@ -434,7 +434,7 @@ class LambdaTarget(DeployTarget):
                 f"{spec.stack} is {status or 'missing'}: neither CloudFormation nor the live alias can roll it back"
             )
 
-        if not spec.takes_alias:
+        if not spec.template.takes_alias:
             raise DeployError(
                 f"{spec.stack} is {status}, which CloudFormation does not roll back, and {NO_ALIAS}. To fix: {ALIAS_FIX}"
             )

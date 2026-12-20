@@ -173,7 +173,10 @@ class FunctionNameTest(unittest.TestCase):
         spec = target.spec(ctx)
 
         with mock.patch.object(
-            type(spec), "tags", new_callable=mock.PropertyMock, return_value=["x"]
+            type(spec.args),
+            "tags",
+            new_callable=mock.PropertyMock,
+            return_value=["x"],
         ):
             StackLabelling(spec, Access(None)).apply()
 

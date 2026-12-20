@@ -59,7 +59,7 @@ class DockerCheck(Readiness):
     id = "tool.docker"
 
     def run(self, spec: Spec) -> Check | None:
-        if not spec.has_image:
+        if not spec.template.has_image:
             return None
 
         docker = shutil.which("docker")
@@ -158,7 +158,7 @@ class TemplateCheck(Readiness):
     id = "template.present"
 
     def run(self, spec: Spec) -> Check:
-        if spec.has_template:
+        if spec.template.exists:
             return Check(self.id, True, "template.yaml is there")
 
         return Check(
@@ -230,8 +230,8 @@ class CapabilitiesCheck(Readiness):
     id = "aws.capabilities"
 
     def run(self, spec: Spec) -> Check:
-        declared = spec.declared_capabilities
-        missing = spec.missing_capabilities
+        declared = spec.config.declared_capabilities
+        missing = spec.args.missing_capabilities
         running = list(dict.fromkeys([*declared, *missing]))
 
         if not running:
@@ -276,7 +276,7 @@ class BoundaryCheck(Readiness):
     id = "template.boundary"
 
     def run(self, spec: Spec) -> Check:
-        if spec.takes_boundary:
+        if spec.template.takes_boundary:
             return Check(self.id, True, "the execution role takes the boundary")
 
         return Check(
@@ -303,7 +303,7 @@ class AliasCheck(Readiness):
     id = "template.alias"
 
     def run(self, spec: Spec) -> Check:
-        if spec.takes_alias:
+        if spec.template.takes_alias:
             return Check(self.id, True, "ApiFunction publishes the live alias")
 
         return Check(self.id, False, NO_ALIAS, severity="warning", fix=ALIAS_FIX)
@@ -314,7 +314,7 @@ def managed(pattern: str) -> Callable[[Spec], str | None]:
     runtime = re.compile(rf"^\s*Runtime:\s*({pattern})\s*$", re.MULTILINE)
 
     def found(spec: Spec) -> str | None:
-        match = runtime.search(spec.template_text)
+        match = runtime.search(spec.template.text)
 
         return match.group(1) if match else None
 
@@ -492,10 +492,8 @@ class PermissionsCheck(Readiness):
         ]
         layers = layers_of(spec, region)
 
-        if spec.has_image:
-            repositories = (
-                f"arn:aws:ecr:{region}:{account}:repository/{spec.image_repositories}"
-            )
+        if spec.template.has_image:
+            repositories = f"arn:aws:ecr:{region}:{account}:repository/{spec.args.image_repositories}"
             wanted += [
                 (["ecr:GetAuthorizationToken"], ["*"]),
                 (["ecr:CreateRepository", "ecr:DescribeRepositories"], [repositories]),
@@ -527,10 +525,10 @@ class PermissionsCheck(Readiness):
                 "ContextKeyName=iam:PassedToService,ContextKeyValues=lambda.amazonaws.com,ContextKeyType=string",
             ]
 
-            if spec.has_image:
+            if spec.template.has_image:
                 context += [
-                    f"ContextKeyName=aws:RequestTag/{COMPANION_TAG},ContextKeyValues={spec.companion_stack},ContextKeyType=string",
-                    f"ContextKeyName=aws:ResourceTag/{COMPANION_TAG},ContextKeyValues={spec.companion_stack},ContextKeyType=string",
+                    f"ContextKeyName=aws:RequestTag/{COMPANION_TAG},ContextKeyValues={spec.args.companion_stack},ContextKeyType=string",
+                    f"ContextKeyName=aws:ResourceTag/{COMPANION_TAG},ContextKeyValues={spec.args.companion_stack},ContextKeyType=string",
                 ]
 
         denied: list[str] = []
@@ -595,7 +593,7 @@ class TemplateValidCheck(Readiness):
 
 
 def layers_of(spec: Spec, region: str) -> list[str]:
-    text = spec.template_text.replace("${AWS::Region}", region)
+    text = spec.template.text.replace("${AWS::Region}", region)
 
     return sorted(
         set(re.findall(r"arn:aws:lambda:[\w-]+:\d{12}:layer:[\w-]+:\d+", text))
@@ -608,12 +606,12 @@ class ArchitectureCheck(Readiness):
     id = "template.architecture"
 
     def run(self, spec: Spec) -> Check | None:
-        if not architecture.native(spec.language):
+        if not architecture.native(spec.template.language):
             return None
 
         host = architecture.host()
 
-        runs = spec.architecture or architecture.fixed(spec.template_text)
+        runs = spec.template.architecture or architecture.fixed(spec.template.text)
 
         if runs == host:
             return Check(self.id, True, f"the function runs on {host}, as it is built")
@@ -622,6 +620,6 @@ class ArchitectureCheck(Readiness):
             self.id,
             False,
             f"template.yaml runs the function on {runs} and has no Architecture parameter, "
-            f"but {architecture.NATIVE[spec.language]} are built on this {host} host and cannot load on {runs}",
+            f"but {architecture.NATIVE[spec.template.language]} are built on this {host} host and cannot load on {runs}",
             fix="apply the aws/lambda overlay again (action-platform cloud set aws/lambda), which adds the Architecture parameter, then release",
         )

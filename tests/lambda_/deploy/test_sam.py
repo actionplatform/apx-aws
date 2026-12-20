@@ -34,7 +34,9 @@ class BuildTest(unittest.TestCase):
         ):
             SamCli(
                 SimpleNamespace(
-                    root=self.root, template_text=self.template, files=Disk(self.root)
+                    root=self.root,
+                    template=SimpleNamespace(text=self.template),
+                    files=Disk(self.root),
                 ),
                 SimpleNamespace(env=env),
             ).build()
