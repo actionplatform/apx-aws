@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.0 — 2026-12-20
+
+### Refactoring
+- split oversized modules, classes and functions (#119)
+- group modules into context packages (#118)
+
+### Chores
+- conform to the library standard (#115)
+
 ## v1.8.0 — 2026-12-19
 
 ### Features
