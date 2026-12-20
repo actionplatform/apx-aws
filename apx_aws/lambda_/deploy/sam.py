@@ -11,7 +11,7 @@ from pathlib import Path
 from action_platform.core.language_runtime import configured, parsed
 
 from apx_aws.lambda_.abc import Sam
-from apx_aws.lambda_.checks.checks import managed
+from apx_aws.lambda_.checks.runtime import managed
 from apx_aws.lambda_.deploy import workload
 from apx_aws.lambda_.deploy.spec import TEMPLATE, Spec
 from apx_aws.shared.abc import Access

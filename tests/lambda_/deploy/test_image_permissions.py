@@ -9,7 +9,7 @@ from action_platform.core.context import Context
 from samcli.lib.bootstrap.companion_stack.data_types import CompanionStack, ECRRepo
 from samcli.yamlhelper import yaml_parse
 
-from apx_aws.lambda_.checks.checks import PermissionsCheck
+from apx_aws.lambda_.checks.permissions import PermissionsCheck
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.abc import Access
 from apx_aws.shared.account.account import Connected

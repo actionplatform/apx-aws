@@ -12,7 +12,8 @@ from action_platform.core.rollout.support import support
 from action_platform.runtime.logging import capture
 from action_platform.testing.operations import contract_problems
 
-from apx_aws.lambda_.checks.checks import AliasCheck, RuntimeCheck
+from apx_aws.lambda_.checks.runtime import RuntimeCheck
+from apx_aws.lambda_.checks.template import AliasCheck
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell
 

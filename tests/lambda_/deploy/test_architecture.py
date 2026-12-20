@@ -5,7 +5,7 @@ from unittest import mock
 
 from action_platform.core.context import Context
 
-from apx_aws.lambda_.checks.checks import ArchitectureCheck
+from apx_aws.lambda_.checks.template import ArchitectureCheck
 from apx_aws.lambda_.deploy import architecture
 from apx_aws.lambda_.deploy.spec import Options, Spec
 

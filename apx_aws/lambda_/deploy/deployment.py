@@ -1,0 +1,149 @@
+"""One `aws/lambda` deploy: build, hand the runtime variables, `sam deploy`, label, probe health, prune."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from action_platform.core.context import Context, DeployResult
+from action_platform.core.exception import DeployError
+from action_platform.runtime.logging import emit
+
+from apx_aws.lambda_.deploy import native, workload
+from apx_aws.lambda_.deploy.parts import Parts
+from apx_aws.lambda_.deploy.sam import HINT
+from apx_aws.lambda_.deploy.spec import Spec
+from apx_aws.lambda_.deploy.stack import UNFINISHED, outputs_of, url_of
+from apx_aws.shared.runtime import shell
+
+if TYPE_CHECKING:
+    from apx_aws.lambda_.deploy.target import LambdaTarget
+
+
+class Deployment:
+    def __init__(self, target: LambdaTarget) -> None:
+        self.target = target
+
+    def run(self, ctx: Context, variables: dict[str, str], prune: bool) -> DeployResult:
+        shell.require("sam", HINT)
+        spec = self.target.spec(ctx)
+        spec.deployable()
+        spec.stack
+        access = self.target.credentials(ctx, spec).access(spec)
+        parts = self.target.parts(spec, access)
+        self._guard(spec)
+        parts.sam.build()
+        self._reject_native(spec)
+        parameters = self._inject(spec, variables)
+        parts.stack.clear_failed_creation()
+        failed = self._publish(spec, parts, parameters)
+
+        if failed is not None:
+            return failed
+
+        parts.labelling.apply()
+        url = url_of(outputs_of(parts.stack.describe()))
+        unhealthy = self._unhealthy(spec, url)
+
+        if unhealthy is not None:
+            return unhealthy
+
+        if prune:
+            self.target.prune(spec, parts)
+
+        return DeployResult(
+            ok=True, target=self.target.name, version=spec.version, url=url
+        )
+
+    def _guard(self, spec: Spec) -> None:
+        if spec.connected and not spec.template.takes_boundary:
+            raise DeployError(
+                "template.yaml lacks the PermissionsBoundaryArn or RolePath parameter, so the execution role "
+                "would land outside what a connected account may create: apply the aws/lambda overlay again "
+                "(Configuration → Deploy target, or action-platform cloud set aws/lambda)"
+            )
+
+    def _reject_native(self, spec: Spec) -> None:
+        addons = native.in_build(spec.root)
+
+        if addons:
+            raise DeployError(f"{native.reason(addons)}. To fix: {native.FIX}")
+
+    def _publish(
+        self, spec: Spec, parts: Parts, parameters: dict[str, str]
+    ) -> DeployResult | None:
+        """The failed result when `sam deploy` fails, else None."""
+        try:
+            parts.sam.deploy(parameters)
+        except DeployError as e:
+            return DeployResult(
+                ok=False,
+                target=self.target.name,
+                version=spec.version,
+                error=self._reason(spec, parts, e),
+            )
+
+        return None
+
+    def _reason(self, spec: Spec, parts: Parts, error: DeployError) -> str:
+        stack = spec.stack
+        reason = parts.stack.failure()
+
+        if reason:
+            emit(f"aws/lambda: {stack} failed:\n{reason}")
+
+        message = reason.splitlines()[0] if reason else str(error)[-500:]
+        state = parts.stack.status()
+
+        if state in UNFINISHED:
+            message = f"first deploy of {stack} failed and left it {state} with no resources; fix the cause and deploy again: {message}"
+
+        return message
+
+    def _unhealthy(self, spec: Spec, url: str | None) -> DeployResult | None:
+        if not url or not spec.options.health:
+            return None
+
+        unhealthy = self.target.health.answers(url.rstrip("/") + spec.options.health)
+
+        if not unhealthy:
+            return None
+
+        emit(f"aws/lambda: {unhealthy}")
+
+        return DeployResult(
+            ok=False,
+            target=self.target.name,
+            version=spec.version,
+            url=url,
+            error=unhealthy,
+        )
+
+    def _inject(self, spec: Spec, variables: dict[str, str]) -> dict[str, str]:
+        """The handed variables wired into the template `sam build` left, never the tracked one; the parameters `sam deploy` then takes, none when there is no function."""
+        values = workload.parameters(variables)
+
+        if not values:
+            return {}
+
+        built = spec.root / workload.BUILT
+
+        try:
+            if not built.is_file():
+                raise workload.Unpatchable(
+                    f"sam build left no {workload.BUILT.as_posix()}"
+                )
+
+            covered = workload.patch(built)
+        except workload.Unpatchable as e:
+            raise DeployError(
+                f"aws/lambda cannot hand the function the platform's runtime token: {e}"
+            ) from None
+
+        if not covered:
+            emit(
+                "aws/lambda: template.yaml has no Lambda function: no runtime token to hand"
+            )
+
+            return {}
+
+        return values

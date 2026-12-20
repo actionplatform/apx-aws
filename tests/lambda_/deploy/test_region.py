@@ -6,7 +6,7 @@ from unittest import mock
 
 from action_platform.core.context import Check, Context
 
-from apx_aws.lambda_.checks.checks import RegionCheck
+from apx_aws.lambda_.checks.credentials import RegionCheck
 from apx_aws.lambda_.deploy.sam import SamCli
 from apx_aws.lambda_.deploy.spec import REGION_ENV
 from apx_aws.lambda_.deploy.target import LambdaTarget
@@ -108,7 +108,7 @@ class RegionCheckTest(RegionTest):
             env={"AP_AWS_LAMBDA_ROLE_ARN": "123456789012", "AP_APP": "org/proj/app"},
         )
 
-        with mock.patch("apx_aws.lambda_.deploy.target.ToolCheck.run") as tool:
+        with mock.patch("apx_aws.lambda_.checks.tooling.ToolCheck.run") as tool:
             tool.return_value = Check("tool.x", True, "installed")
             checks = LambdaTarget().readiness(ctx)
 

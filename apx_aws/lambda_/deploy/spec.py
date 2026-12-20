@@ -128,7 +128,7 @@ class Spec:
             return stack_name(self.connected.naming, self.owner or DEFAULT_SCOPE)
 
         if not self.config.exists:
-            return self.default_stack
+            return default_stack(self)
 
         stack = self.config.params.get("stack_name")
 
@@ -138,15 +138,6 @@ class Spec:
             )
 
         return stack
-
-    @property
-    def default_stack(self) -> str:
-        """`<app>-<scope>` for a repository without samconfig.toml: the platform's app name, else the directory's."""
-        name = self.ref.app if self.ref and self.ref.app else self.root.name
-        stack = re.sub(r"[^A-Za-z0-9-]+", "-", f"{name}-{self.owner or DEFAULT_SCOPE}")
-        stack = stack.strip("-")
-
-        return stack if stack[:1].isalpha() else f"app-{stack}"
 
     @property
     def region(self) -> str | None:
@@ -207,3 +198,12 @@ def _connected(ctx: Context, options: Options) -> Connected | None:
         return None
 
     return connected_account(ctx, role, options.app)
+
+
+def default_stack(spec: Spec) -> str:
+    """`<app>-<scope>` for a repository without samconfig.toml: the platform's app name, else the directory's."""
+    name = spec.ref.app if spec.ref and spec.ref.app else spec.root.name
+    stack = re.sub(r"[^A-Za-z0-9-]+", "-", f"{name}-{spec.owner or DEFAULT_SCOPE}")
+    stack = stack.strip("-")
+
+    return stack if stack[:1].isalpha() else f"app-{stack}"

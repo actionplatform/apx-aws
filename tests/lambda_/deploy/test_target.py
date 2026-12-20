@@ -13,7 +13,7 @@ from action_platform.core.scaffold.catalog import Matrix, with_plugin_clouds
 from action_platform.plugins import Loaded, Plugins, PluginState, registry
 
 from apx_aws.lambda_ import AwsLambdaPlugin
-from apx_aws.lambda_.checks import checks as checks_module
+from apx_aws.lambda_.checks import template as checks_module
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell
 
