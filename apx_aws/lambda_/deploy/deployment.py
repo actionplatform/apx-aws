@@ -1,4 +1,4 @@
-"""One `aws/lambda` deploy: build, hand the runtime variables, `sam deploy`, label, probe health, prune."""
+"""One `aws/lambda` deploy: build, hand the runtime variables, bind the platform's domains, `sam deploy`, label, probe health, prune."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import emit
 
 from apx_aws.lambda_.deploy import native, workload
+from apx_aws.lambda_.deploy.domains import Certificates, DomainBinder
 from apx_aws.lambda_.deploy.parts import Parts
 from apx_aws.lambda_.deploy.sam import HINT
 from apx_aws.lambda_.deploy.spec import Spec
@@ -33,7 +34,9 @@ class Deployment:
         self._guard(spec)
         parts.sam.build()
         self._reject_native(spec)
-        parameters = self._inject(spec, variables)
+        binder = DomainBinder(spec, Certificates(spec.region, access))
+        plan = binder.plan(getattr(ctx, "hostnames", ()))
+        parameters = {**self._inject(spec, variables), **plan.parameters}
         parts.stack.clear_failed_creation()
         failed = self._publish(spec, parts, parameters)
 
@@ -41,7 +44,8 @@ class Deployment:
             return failed
 
         parts.labelling.apply()
-        url = url_of(outputs_of(parts.stack.describe()))
+        outputs = outputs_of(parts.stack.describe())
+        url = url_of(outputs)
         unhealthy = self._unhealthy(spec, url)
 
         if unhealthy is not None:
@@ -50,9 +54,15 @@ class Deployment:
         if prune:
             self.target.prune(spec, parts)
 
-        return DeployResult(
+        result = DeployResult(
             ok=True, target=self.target.name, version=spec.version, url=url
         )
+        domains = binder.finish(plan, outputs)
+
+        if domains:
+            result.domains = domains
+
+        return result
 
     def _guard(self, spec: Spec) -> None:
         if spec.connected and not spec.template.takes_boundary:
