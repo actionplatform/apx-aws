@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.12.0 — 2026-12-21
+
+### Features
+- **connect:** tag the connect templates' roles and providers with the organization (#143) (#146)
+- **ssm:** tag every parameter the secrets backend writes (#144) (#145)
+- **lambda:** tag the custom domain's ACM certificate with every label (#141) (#142)
+
 ## v1.11.0 — 2026-12-21
 
 ### Features
