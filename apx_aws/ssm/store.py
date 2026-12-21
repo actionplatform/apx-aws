@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from typing import Any
 
@@ -10,6 +11,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 NOT_FOUND = "ParameterNotFound"
 PAGE = 50
+log = logging.getLogger(__name__)
 
 
 def code_of(error: Exception) -> str:
@@ -32,7 +34,7 @@ class ParameterStore:
         self.ssm = ssm
         self.tier = tier
 
-    def put(self, name: str, value: str) -> int:
+    def put(self, name: str, value: str, tags: dict[str, str] | None = None) -> int:
         try:
             answer = self.ssm.put_parameter(
                 Name=name,
@@ -44,7 +46,23 @@ class ParameterStore:
         except (BotoCoreError, ClientError) as e:
             raise failure("PutParameter", name, e) from e
 
+        if tags:
+            self.label(name, tags)
+
         return int(answer.get("Version") or 0)
+
+    def label(self, name: str, tags: dict[str, str]) -> None:
+        """`tags` set on the parameter `name`; a refused call is logged and the value stays written."""
+        try:
+            self.ssm.add_tags_to_resource(
+                ResourceType="Parameter",
+                ResourceId=name,
+                Tags=[{"Key": k, "Value": v} for k, v in tags.items()],
+            )
+        except (BotoCoreError, ClientError) as e:
+            log.warning(
+                "%s keeps its tags: %s", name, failure("AddTagsToResource", name, e)
+            )
 
     def get(self, name: str) -> str | None:
         try:
