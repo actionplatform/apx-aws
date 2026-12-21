@@ -178,6 +178,14 @@ Resources:
                 Effect: Allow
                 Action: apigateway:*
                 Resource: arn:aws:apigateway:*::/*
+              - Sid: DomainCertificates
+                Effect: Allow
+                Action:
+                  - acm:RequestCertificate
+                  - acm:DescribeCertificate
+                  - acm:ListCertificates
+                  - acm:AddTagsToCertificate
+                Resource: "*"
               - Sid: OwnLogs
                 Effect: Allow
                 Action: logs:*
