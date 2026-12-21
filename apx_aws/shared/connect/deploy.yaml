@@ -185,7 +185,15 @@ Resources:
                   - acm:DescribeCertificate
                   - acm:ListCertificates
                   - acm:AddTagsToCertificate
+                  - acm:ListTagsForCertificate
                 Resource: "*"
+              - Sid: DeletePlatformCertificates
+                Effect: Allow
+                Action: acm:DeleteCertificate
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/action-platform:managed-by: action-platform
               - Sid: OwnLogs
                 Effect: Allow
                 Action: logs:*
@@ -391,7 +399,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the deploy role's policy changes; update the stack when it is behind the plugin's
-    Value: "9"
+    Value: "10"
   DeployRoleArn:
     Description: Paste on the platform - Plugins, AWS Lambda, Configure, Deploy role ARN
     Value: !GetAtt DeployRole.Arn

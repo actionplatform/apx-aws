@@ -1,4 +1,4 @@
-"""The platform's manual domains on an `aws/lambda` stack: an ACM certificate with DNS validation for the hostname in the stack's region, then the template's API Gateway custom domain and mapping once it is issued. Each hostname answers a binding (`pending`, `active` or `failed`); nothing here ever fails the deploy."""
+"""The platform's manual domains on an `aws/lambda` stack: an ACM certificate with DNS validation for the hostname in the stack's region, then the template's API Gateway custom domain and mapping once it is issued. Each hostname answers a binding (`pending`, `active` or `failed`). A hostname the platform stops handing leaves the stack, and the certificate the platform requested for it goes once nothing uses it; nothing here ever fails the deploy."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ WAITING = "PENDING_VALIDATION"
 NAME = "DomainName"
 CERTIFICATE = "DomainCertificateArn"
 OUTPUT = "CustomDomainTarget"
+MANAGED = ("action-platform:managed-by", "action-platform")
 ATTEMPTS = 5
 PAUSE = 2.0
 DETAIL = 500
@@ -41,6 +42,7 @@ class DomainPlan:
 
     parameters: dict[str, str] = field(default_factory=dict)
     bindings: list[dict[str, Any]] = field(default_factory=list)
+    released: str = ""
 
 
 def binding(hostname: str, state: str, detail: str = "", **rest: Any) -> dict[str, Any]:
@@ -94,7 +96,7 @@ class Certificates:
             "--idempotency-token",
             token,
             "--tags",
-            "Key=action-platform:managed-by,Value=action-platform",
+            f"Key={MANAGED[0]},Value={MANAGED[1]}",
         )
 
         return answer["CertificateArn"]
@@ -121,29 +123,101 @@ class Certificates:
 
         return Certificate(arn, WAITING)
 
+    def managed(self, arn: str) -> bool:
+        """Whether the platform requested the certificate `arn`."""
+        tags = self._acm("list-tags-for-certificate", "--certificate-arn", arn)
+
+        return any(
+            (tag.get("Key"), tag.get("Value")) == MANAGED
+            for tag in tags.get("Tags") or []
+        )
+
+    def unused(self, arn: str) -> bool:
+        """Whether nothing uses the certificate `arn`, asked again while ACM still lists a domain just removed."""
+        for attempt in range(ATTEMPTS):
+            answer = self._acm("describe-certificate", "--certificate-arn", arn)
+
+            if not (answer.get("Certificate") or {}).get("InUseBy"):
+                return True
+
+            if attempt < ATTEMPTS - 1:
+                self.sleep(PAUSE)
+
+        return False
+
+    def delete(self, arn: str) -> None:
+        emit(f"aws/lambda: deleting the ACM certificate {arn}")
+        self._acm("delete-certificate", "--certificate-arn", arn)
+
 
 class DomainBinder:
     def __init__(self, spec: Spec, certificates: Certificates) -> None:
         self.spec = spec
         self.certificates = certificates
 
-    def plan(self, hostnames: Iterable[str]) -> DomainPlan:
-        """What `sam deploy` takes to bind the first of `hostnames`; the others are refused, one custom domain per stack."""
+    def plan(
+        self, hostnames: Iterable[str], current: dict[str, str] | None = None
+    ) -> DomainPlan:
+        """What `sam deploy` takes to bind the first of `hostnames`; the others are refused, one custom domain per stack. The hostname the stack binds now, in `current`, leaves it when it is no longer handed and its certificate is the platform's."""
         wanted = list(dict.fromkeys(h.lower().rstrip(".") for h in hostnames if h))
         plan = DomainPlan()
 
-        if not wanted:
-            return plan
+        if wanted:
+            first, *rest = wanted
+            plan.bindings.append(self._first(first, plan))
 
-        first, *rest = wanted
-        plan.bindings.append(self._first(first, plan))
+            for other in rest:
+                plan.bindings.append(
+                    binding(
+                        other, FAILED, f"one custom domain per stack: {first} is bound"
+                    )
+                )
 
-        for other in rest:
-            plan.bindings.append(
-                binding(other, FAILED, f"one custom domain per stack: {first} is bound")
-            )
+        self._release(plan, wanted, current or {})
 
         return plan
+
+    def _release(
+        self, plan: DomainPlan, wanted: list[str], current: dict[str, str]
+    ) -> None:
+        bound = current.get(NAME, "").lower().rstrip(".")
+        arn = current.get(CERTIFICATE, "")
+
+        if not bound or not arn or bound in wanted or not self._takes_domain():
+            return
+
+        try:
+            managed = self.certificates.managed(arn)
+        except (DeployError, KeyError) as e:
+            emit(f"aws/lambda: {bound} stays bound, its certificate is unreadable: {e}")
+
+            return
+
+        if not managed:
+            return
+
+        emit(f"aws/lambda: {bound} is no longer handed: removing it from the stack")
+        plan.released = arn
+
+        if not plan.parameters:
+            plan.parameters = {NAME: "", CERTIFICATE: ""}
+
+    def released(self, plan: DomainPlan) -> None:
+        """Once the stack no longer binds it, the certificate of the hostname that left goes when nothing uses it."""
+        arn = plan.released
+
+        if not arn or plan.parameters.get(CERTIFICATE) == arn:
+            return
+
+        try:
+            if not self.certificates.unused(arn):
+                emit(f"aws/lambda: the ACM certificate {arn} is still in use: kept")
+
+                return
+
+            self.certificates.delete(arn)
+        except (DeployError, KeyError) as e:
+            emit(f"aws/lambda: the ACM certificate {arn} was not deleted: {e}")
 
     def _first(self, hostname: str, plan: DomainPlan) -> dict[str, Any]:
         if not self._takes_domain():

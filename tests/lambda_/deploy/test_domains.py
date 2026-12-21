@@ -48,10 +48,21 @@ def described(status: str, record: dict | None = None) -> dict:
     }
 
 
+MANAGED = [{"Key": "action-platform:managed-by", "Value": "action-platform"}]
+OLD = "arn:aws:acm:us-east-1:111:certificate/old"
+BOUND = {"DomainName": HOST, "DomainCertificateArn": OLD}
+
+
 class FakeAcm:
-    def __init__(self, listed: list[dict], described: list[dict]) -> None:
+    def __init__(
+        self,
+        listed: list[dict],
+        described: list[dict],
+        tags: list[dict] | None = None,
+    ) -> None:
         self.listed = listed
         self.described = list(described)
+        self.tags = tags or []
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args, region=None, cwd=None, env=None):
@@ -68,7 +79,16 @@ class FakeAcm:
                 self.described.pop(0) if len(self.described) > 1 else self.described[0]
             )
 
+        if args[1] == "list-tags-for-certificate":
+            return {"Tags": self.tags}
+
+        if args[1] == "delete-certificate":
+            return {}
+
         raise AssertionError(args)
+
+    def verbs(self) -> list[str]:
+        return [c[1] for c in self.calls]
 
 
 class Spec:
@@ -172,6 +192,110 @@ class DomainBinderTest(unittest.TestCase):
         self.assertIn("AccessDeniedException", plan.bindings[0]["detail"])
 
 
+class DomainReleaseTest(unittest.TestCase):
+    def binder(self, acm: FakeAcm) -> DomainBinder:
+        self.enterContext(mock.patch.object(shell, "aws", acm))
+
+        return DomainBinder(
+            Spec(TEMPLATE),
+            Certificates("us-east-1", Access(None), sleep=lambda _: None),
+        )
+
+    def test_a_hostname_no_longer_handed_leaves_the_stack_and_its_certificate_goes(
+        self,
+    ):
+        acm = FakeAcm([], [{"Certificate": {"InUseBy": []}}], MANAGED)
+        binder = self.binder(acm)
+
+        plan = binder.plan((), BOUND)
+        binder.released(plan)
+
+        self.assertEqual(
+            plan.parameters, {"DomainName": "", "DomainCertificateArn": ""}
+        )
+        self.assertEqual(plan.released, OLD)
+        self.assertIn(
+            ("acm", "delete-certificate", "--certificate-arn", OLD), acm.calls
+        )
+
+    def test_a_certificate_the_platform_did_not_request_is_never_touched(self):
+        acm = FakeAcm([], [], [{"Key": "owner", "Value": "team"}])
+        binder = self.binder(acm)
+
+        plan = binder.plan((), BOUND)
+        binder.released(plan)
+
+        self.assertEqual((plan.parameters, plan.released), ({}, ""))
+        self.assertNotIn("delete-certificate", acm.verbs())
+
+    def test_a_certificate_still_in_use_is_kept(self):
+        acm = FakeAcm([], [{"Certificate": {"InUseBy": ["arn:apigw"]}}], MANAGED)
+        binder = self.binder(acm)
+
+        plan = binder.plan((), BOUND)
+        binder.released(plan)
+
+        self.assertEqual(acm.verbs().count("describe-certificate"), 5)
+        self.assertNotIn("delete-certificate", acm.verbs())
+
+    def test_the_hostname_still_handed_keeps_its_certificate(self):
+        acm = FakeAcm(
+            [{"DomainName": HOST, "CertificateArn": OLD, "Status": "ISSUED"}],
+            [described("ISSUED")],
+            MANAGED,
+        )
+        binder = self.binder(acm)
+
+        plan = binder.plan([HOST], BOUND)
+        binder.released(plan)
+
+        self.assertEqual(plan.released, "")
+        self.assertNotIn("list-tags-for-certificate", acm.verbs())
+        self.assertNotIn("delete-certificate", acm.verbs())
+
+    def test_another_hostname_bound_releases_the_old_certificate(self):
+        acm = FakeAcm(
+            [
+                {
+                    "DomainName": "www.boopixel.com",
+                    "CertificateArn": ARN,
+                    "Status": "ISSUED",
+                }
+            ],
+            [described("ISSUED"), {"Certificate": {"InUseBy": []}}],
+            MANAGED,
+        )
+        binder = self.binder(acm)
+
+        plan = binder.plan(["www.boopixel.com"], BOUND)
+        binder.released(plan)
+
+        self.assertEqual(plan.parameters["DomainCertificateArn"], ARN)
+        self.assertIn(
+            ("acm", "delete-certificate", "--certificate-arn", OLD), acm.calls
+        )
+
+    def test_a_failed_deletion_never_fails(self):
+        acm = FakeAcm([], [{"Certificate": {"InUseBy": []}}], MANAGED)
+
+        def refused(*args, **kwargs):
+            if args[1] == "delete-certificate":
+                raise DeployError("ResourceInUseException")
+
+            return acm(*args, **kwargs)
+
+        self.enterContext(mock.patch.object(shell, "aws", refused))
+        binder = DomainBinder(
+            Spec(TEMPLATE),
+            Certificates("us-east-1", Access(None), sleep=lambda _: None),
+        )
+
+        plan = binder.plan((), BOUND)
+        binder.released(plan)
+
+        self.assertEqual(plan.released, OLD)
+
+
 class DeployBindsDomainsTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(health, "get", lambda url: 200))
@@ -181,6 +305,8 @@ class DeployBindsDomainsTest(unittest.TestCase):
         (self.root / "template.yaml").write_text(TEMPLATE)
         self.calls: list[list[str]] = []
         self.files: list[dict] = []
+        self.parameters: list[dict] = []
+        self.tags: list[dict] = []
 
     def run_shell(self, args, cwd=None, env=None):
         self.calls.append([Path(args[0]).name, *args[1:]])
@@ -196,6 +322,7 @@ class DeployBindsDomainsTest(unittest.TestCase):
                     "Stacks": [
                         {
                             "StackStatus": "UPDATE_COMPLETE",
+                            "Parameters": self.parameters,
                             "Outputs": [
                                 {"OutputKey": "ApiUrl", "OutputValue": "https://x"},
                                 {
@@ -219,6 +346,9 @@ class DeployBindsDomainsTest(unittest.TestCase):
 
         if key == "acm describe-certificate":
             return json.dumps(described("ISSUED"))
+
+        if key == "acm list-tags-for-certificate":
+            return json.dumps({"Tags": self.tags})
 
         return "{}"
 
@@ -244,3 +374,19 @@ class DeployBindsDomainsTest(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(getattr(result, "domains", []), [])
         self.assertNotIn("acm", [c[1] for c in self.calls if c[0] == "aws"])
+
+    def test_a_removed_hostname_is_unbound_and_its_certificate_deleted(self):
+        self.parameters = [
+            {"ParameterKey": "DomainName", "ParameterValue": HOST},
+            {"ParameterKey": "DomainCertificateArn", "ParameterValue": OLD},
+        ]
+        self.tags = MANAGED
+
+        result = self.deploy()
+
+        self.assertTrue(result.ok)
+        self.assertIn({"DomainName": "", "DomainCertificateArn": ""}, self.files)
+        self.assertIn(
+            ["aws", "acm", "delete-certificate", "--certificate-arn", OLD],
+            [c[: len(c) - 4] if "--output" in c else c for c in self.calls],
+        )

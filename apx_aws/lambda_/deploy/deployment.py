@@ -1,4 +1,4 @@
-"""One `aws/lambda` deploy: build, hand the runtime variables, bind the platform's domains, `sam deploy`, label, probe health, prune."""
+"""One `aws/lambda` deploy: build, hand the runtime variables, bind the platform's domains, `sam deploy`, release the certificate of a domain that left, label, probe health, prune."""
 
 from __future__ import annotations
 
@@ -13,7 +13,12 @@ from apx_aws.lambda_.deploy.domains import Certificates, DomainBinder
 from apx_aws.lambda_.deploy.parts import Parts
 from apx_aws.lambda_.deploy.sam import HINT
 from apx_aws.lambda_.deploy.spec import Spec
-from apx_aws.lambda_.deploy.stack import UNFINISHED, outputs_of, url_of
+from apx_aws.lambda_.deploy.stack import (
+    UNFINISHED,
+    outputs_of,
+    parameters_of,
+    url_of,
+)
 from apx_aws.shared.runtime import shell
 
 if TYPE_CHECKING:
@@ -34,15 +39,18 @@ class Deployment:
         self._guard(spec)
         parts.sam.build()
         self._reject_native(spec)
-        binder = DomainBinder(spec, Certificates(spec.region, access))
-        plan = binder.plan(getattr(ctx, "hostnames", ()))
-        parameters = {**self._inject(spec, variables), **plan.parameters}
         parts.stack.clear_failed_creation()
+        binder = DomainBinder(spec, Certificates(spec.region, access))
+        plan = binder.plan(
+            getattr(ctx, "hostnames", ()), parameters_of(parts.stack.describe())
+        )
+        parameters = {**self._inject(spec, variables), **plan.parameters}
         failed = self._publish(spec, parts, parameters)
 
         if failed is not None:
             return failed
 
+        binder.released(plan)
         parts.labelling.apply()
         outputs = outputs_of(parts.stack.describe())
         url = url_of(outputs)

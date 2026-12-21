@@ -164,6 +164,14 @@ def outputs_of(row: dict | None) -> dict[str, str]:
     }
 
 
+def parameters_of(row: dict | None) -> dict[str, str]:
+    return {
+        p["ParameterKey"]: str(p.get("ParameterValue") or "")
+        for p in ((row or {}).get("Parameters") or [])
+        if p.get("ParameterKey")
+    }
+
+
 def url_of(outputs: dict[str, str]) -> str | None:
     return (
         outputs.get("ApiUrl")
