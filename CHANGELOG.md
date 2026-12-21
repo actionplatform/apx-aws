@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.11.0 — 2026-12-21
+
+### Features
+- **amplify:** bind the scope's manual domains to its branch (#137)
+- **lambda:** drop a removed domain from the stack and delete its certificate (#134) (#135)
+
 ## v1.10.0 — 2026-12-21
 
 ### Features
