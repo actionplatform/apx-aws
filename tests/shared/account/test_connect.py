@@ -155,6 +155,7 @@ class ConnectTaggingTest(unittest.TestCase):
             s["Sid"]: s for s in role["Policies"][0]["PolicyDocument"]["Statement"]
         }
         self.version = template["Outputs"]["TemplateVersion"]["Value"]
+        self.resources = template["Resources"]
 
     def actions(self, sid: str) -> list[str]:
         found = self.statements[sid]["Action"]
@@ -250,7 +251,19 @@ class ConnectTaggingTest(unittest.TestCase):
         self.assertNotIn("acm:DeleteCertificate", self.actions("DomainCertificates"))
 
     def test_the_template_version_says_the_policy_changed(self):
-        self.assertEqual(self.version, "10")
+        self.assertEqual(self.version, "11")
+
+    def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
+        for name in ("DeployRole", "Provider"):
+            with self.subTest(name):
+                tags = {
+                    t["Key"]: t["Value"]
+                    for t in self.resources[name]["Properties"]["Tags"]
+                }
+
+                self.assertEqual(tags["action-platform:organization"], "Organization")
+                self.assertEqual(tags["action-platform:managed-by"], "action-platform")
+                self.assertNotIn("action-platform:prefix", tags)
 
 
 ACCOUNT = "123456789012"
