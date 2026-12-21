@@ -79,6 +79,7 @@ Resources:
                   - ssm:GetParameters
                   - ssm:GetParametersByPath
                   - ssm:DeleteParameter
+                  - ssm:AddTagsToResource
                 Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
               - Sid: DescribeParameters
                 Effect: Allow
@@ -100,7 +101,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
-    Value: "1"
+    Value: "2"
   SecretsRoleArn:
     Description: The role the platform assumes; Connect, Secrets, AWS SSM Parameter Store takes this account's ID
     Value: !GetAtt SecretsRole.Arn
