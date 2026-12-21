@@ -412,6 +412,13 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("parameter/action-platform/*", text)
         self.assertEqual(SsmBackend.connect_template, CONNECT_TEMPLATE)
 
+    def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
+        text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
+
+        self.assertEqual(text.count("Key: action-platform:organization"), 2)
+        self.assertEqual(text.count("Value: !Ref Organization"), 2)
+        self.assertNotIn("action-platform:prefix", text)
+
     def test_without_boto3_the_backend_says_how_to_install_it(self):
         with mock.patch.dict("sys.modules", {"boto3": None}):
             backend = SsmBackend(SETTINGS, token)
