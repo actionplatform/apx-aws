@@ -73,7 +73,7 @@ class SsmBackend(SecretBackend):
                 f"{self.config.limit}: set the connection's tier to advanced for up to 8 KB"
             )
 
-        version = self.store.put(name, value)
+        version = self.store.put(name, value, paths.tags_of(ref))
 
         return SecretMetadata(ref, str(version) if version else "")
 

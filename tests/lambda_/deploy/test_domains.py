@@ -63,6 +63,7 @@ class FakeAcm:
         self.listed = listed
         self.described = list(described)
         self.tags = tags or []
+        self.denied = False
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args, region=None, cwd=None, env=None):
@@ -83,6 +84,12 @@ class FakeAcm:
             return {"Tags": self.tags}
 
         if args[1] == "delete-certificate":
+            return {}
+
+        if args[1] == "add-tags-to-certificate":
+            if self.denied:
+                raise DeployError("AccessDeniedException")
+
             return {}
 
         raise AssertionError(args)
@@ -192,6 +199,85 @@ class DomainBinderTest(unittest.TestCase):
         self.assertIn("AccessDeniedException", plan.bindings[0]["detail"])
 
 
+LABELS = {
+    "Name": "help-api-dev",
+    "action-platform:managed-by": "action-platform",
+    "action-platform:organization": "boopixel",
+    "action-platform:app": "help-api",
+    "action-platform:release": "1.2.0",
+}
+
+
+def tagged(call: tuple[str, ...]) -> dict[str, str]:
+    found = json.loads(call[call.index("--tags") + 1])
+
+    return {row["Key"]: row["Value"] for row in found}
+
+
+class CertificateLabelsTest(unittest.TestCase):
+    def certificates(self, acm: FakeAcm) -> Certificates:
+        self.enterContext(mock.patch.object(shell, "aws", acm))
+
+        return Certificates(
+            "us-east-1", Access(None), sleep=lambda _: None, tags=LABELS
+        )
+
+    def test_a_new_certificate_carries_every_label(self):
+        acm = FakeAcm([], [described("PENDING_VALIDATION", RECORD)])
+
+        self.certificates(acm).ensure(HOST)
+
+        request = next(c for c in acm.calls if c[1] == "request-certificate")
+        self.assertEqual(tagged(request), LABELS)
+
+    def test_a_platform_certificate_without_the_labels_gets_them(self):
+        acm = FakeAcm(
+            [{"DomainName": HOST, "CertificateArn": ARN, "Status": "ISSUED"}],
+            [described("ISSUED")],
+            MANAGED,
+        )
+
+        self.certificates(acm).ensure(HOST)
+
+        added = next(c for c in acm.calls if c[1] == "add-tags-to-certificate")
+        self.assertIn(ARN, added)
+        self.assertEqual(tagged(added), LABELS)
+
+    def test_a_certificate_already_labelled_is_left_alone(self):
+        tags = [{"Key": k, "Value": v} for k, v in LABELS.items()]
+        acm = FakeAcm(
+            [{"DomainName": HOST, "CertificateArn": ARN, "Status": "ISSUED"}],
+            [described("ISSUED")],
+            tags,
+        )
+
+        self.certificates(acm).ensure(HOST)
+
+        self.assertNotIn("add-tags-to-certificate", acm.verbs())
+
+    def test_a_certificate_the_platform_did_not_request_is_never_tagged(self):
+        acm = FakeAcm(
+            [{"DomainName": HOST, "CertificateArn": ARN, "Status": "ISSUED"}],
+            [described("ISSUED")],
+        )
+
+        self.certificates(acm).ensure(HOST)
+
+        self.assertNotIn("add-tags-to-certificate", acm.verbs())
+
+    def test_a_denied_tag_call_never_fails_the_binding(self):
+        acm = FakeAcm(
+            [{"DomainName": HOST, "CertificateArn": ARN, "Status": "ISSUED"}],
+            [described("ISSUED")],
+            MANAGED,
+        )
+        acm.denied = True
+
+        certificate = self.certificates(acm).ensure(HOST)
+
+        self.assertEqual(certificate.status, "ISSUED")
+
+
 class DomainReleaseTest(unittest.TestCase):
     def binder(self, acm: FakeAcm) -> DomainBinder:
         self.enterContext(mock.patch.object(shell, "aws", acm))
@@ -250,7 +336,7 @@ class DomainReleaseTest(unittest.TestCase):
         binder.released(plan)
 
         self.assertEqual(plan.released, "")
-        self.assertNotIn("list-tags-for-certificate", acm.verbs())
+        self.assertEqual(acm.verbs().count("list-tags-for-certificate"), 1)
         self.assertNotIn("delete-certificate", acm.verbs())
 
     def test_another_hostname_bound_releases_the_old_certificate(self):

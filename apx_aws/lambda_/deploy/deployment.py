@@ -40,7 +40,9 @@ class Deployment:
         parts.sam.build()
         self._reject_native(spec)
         parts.stack.clear_failed_creation()
-        binder = DomainBinder(spec, Certificates(spec.region, access))
+        binder = DomainBinder(
+            spec, Certificates(spec.region, access, tags=spec.labels.tags)
+        )
         plan = binder.plan(
             getattr(ctx, "hostnames", ()), parameters_of(parts.stack.describe())
         )

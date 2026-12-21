@@ -27,6 +27,22 @@ CREDENTIALS = {
         "Expiration": datetime(2030, 1, 1, tzinfo=timezone.utc),
     }
 }
+TAGGED = {
+    "ResourceType": "Parameter",
+    "ResourceId": NAME,
+    "Tags": [
+        {"Key": "action-platform:managed-by", "Value": "action-platform"},
+        {"Key": "action-platform:app", "Value": "app1"},
+        {"Key": "action-platform:scope", "Value": "prod"},
+    ],
+}
+ANY_PUT = {
+    "Name": NAME,
+    "Value": ANY,
+    "Type": "SecureString",
+    "Overwrite": True,
+    "Tier": "Standard",
+}
 WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
@@ -145,6 +161,7 @@ class BackendTest(unittest.TestCase):
                 "Tier": "Standard",
             },
         )
+        self.clients.ssm_stub.add_response("add_tags_to_resource", {}, {**TAGGED})
 
         found = self.backend.put(REF, "postgres://x")
 
@@ -153,6 +170,21 @@ class BackendTest(unittest.TestCase):
             self.clients.made[1][1]["aws_session_token"], "session-token-example"
         )
         self.assertEqual(self.clients.made[1][1]["region_name"], "eu-west-1")
+
+    def test_a_refused_tag_call_keeps_the_written_value(self):
+        self.clients.assumes()
+        self.clients.ssm_stub.add_response(
+            "put_parameter", {"Version": 4, "Tier": "Standard"}, ANY_PUT
+        )
+        self.clients.ssm_stub.add_client_error(
+            "add_tags_to_resource", "AccessDeniedException", "denied", 400, TAGGED
+        )
+
+        with self.assertLogs("apx_aws.ssm.store", "WARNING") as logged:
+            found = self.backend.put(REF, "postgres://x")
+
+        self.assertEqual(found.version, "4")
+        self.assertIn("AccessDeniedException", logged.output[0])
 
     def test_a_value_over_the_tier_limit_is_refused_before_any_call(self):
         with self.assertRaisesRegex(SecretBackendError, "4096") as caught:
@@ -379,6 +411,13 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("OidcProviderArn", text)
         self.assertIn("parameter/action-platform/*", text)
         self.assertEqual(SsmBackend.connect_template, CONNECT_TEMPLATE)
+
+    def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
+        text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
+
+        self.assertEqual(text.count("Key: action-platform:organization"), 2)
+        self.assertEqual(text.count("Value: !Ref Organization"), 2)
+        self.assertNotIn("action-platform:prefix", text)
 
     def test_without_boto3_the_backend_says_how_to_install_it(self):
         with mock.patch.dict("sys.modules", {"boto3": None}):

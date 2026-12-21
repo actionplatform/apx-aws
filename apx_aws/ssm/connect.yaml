@@ -31,6 +31,11 @@ Resources:
       Url: !Ref IssuerUrl
       ClientIdList:
         - sts.amazonaws.com
+      Tags:
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
 
   SecretsRole:
     Type: AWS::IAM::Role
@@ -66,6 +71,10 @@ Resources:
       Tags:
         - Key: action-platform:managed
           Value: "true"
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
       Policies:
         - PolicyName: secrets
           PolicyDocument:
@@ -79,6 +88,7 @@ Resources:
                   - ssm:GetParameters
                   - ssm:GetParametersByPath
                   - ssm:DeleteParameter
+                  - ssm:AddTagsToResource
                 Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
               - Sid: DescribeParameters
                 Effect: Allow
@@ -100,7 +110,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
-    Value: "1"
+    Value: "3"
   SecretsRoleArn:
     Description: The role the platform assumes; Connect, Secrets, AWS SSM Parameter Store takes this account's ID
     Value: !GetAtt SecretsRole.Arn

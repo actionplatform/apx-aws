@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -45,6 +46,10 @@ class DomainPlan:
     released: str = ""
 
 
+def tag_list(tags: dict[str, str]) -> str:
+    return json.dumps([{"Key": k, "Value": v} for k, v in tags.items()])
+
+
 def binding(hostname: str, state: str, detail: str = "", **rest: Any) -> dict[str, Any]:
     return {"hostname": hostname, "state": state, "detail": detail[:DETAIL], **rest}
 
@@ -57,19 +62,55 @@ class Certificates:
         region: str | None,
         access: Access,
         sleep: Callable[[float], None] = time.sleep,
+        tags: dict[str, str] | None = None,
     ) -> None:
         self.region = region
         self.access = access
         self.sleep = sleep
+        self.tags = {**(tags or {}), MANAGED[0]: MANAGED[1]}
 
     def _acm(self, *args: str) -> dict:
         return shell.aws("acm", *args, region=self.region, env=self.access.env)
 
     def ensure(self, hostname: str) -> Certificate:
         """The certificate for exactly `hostname` that is issued or waits for validation, requested with DNS validation when there is none."""
-        arn = self._existing(hostname) or self._request(hostname)
+        arn = self._existing(hostname)
+
+        if arn:
+            self.label(arn)
+        else:
+            arn = self._request(hostname)
 
         return self._describe(arn)
+
+    def label(self, arn: str) -> None:
+        """The labels set on the platform's certificate `arn` when it lacks any of them; a refused call is logged and the deploy goes on."""
+        try:
+            found = self._tags(arn)
+
+            if found.get(MANAGED[0]) != MANAGED[1]:
+                return
+
+            if all(found.get(k) == v for k, v in self.tags.items()):
+                return
+
+            self._acm(
+                "add-tags-to-certificate",
+                "--certificate-arn",
+                arn,
+                "--tags",
+                tag_list(self.tags),
+            )
+        except (DeployError, KeyError) as e:
+            emit(f"aws/lambda: the ACM certificate {arn} keeps its labels: {e}")
+
+    def _tags(self, arn: str) -> dict[str, str]:
+        listed = self._acm("list-tags-for-certificate", "--certificate-arn", arn)
+
+        return {
+            str(tag.get("Key")): str(tag.get("Value") or "")
+            for tag in listed.get("Tags") or []
+        }
 
     def _existing(self, hostname: str) -> str | None:
         listed = self._acm(
@@ -96,7 +137,7 @@ class Certificates:
             "--idempotency-token",
             token,
             "--tags",
-            f"Key={MANAGED[0]},Value={MANAGED[1]}",
+            tag_list(self.tags),
         )
 
         return answer["CertificateArn"]
@@ -125,12 +166,7 @@ class Certificates:
 
     def managed(self, arn: str) -> bool:
         """Whether the platform requested the certificate `arn`."""
-        tags = self._acm("list-tags-for-certificate", "--certificate-arn", arn)
-
-        return any(
-            (tag.get("Key"), tag.get("Value")) == MANAGED
-            for tag in tags.get("Tags") or []
-        )
+        return self._tags(arn).get(MANAGED[0]) == MANAGED[1]
 
     def unused(self, arn: str) -> bool:
         """Whether nothing uses the certificate `arn`, asked again while ACM still lists a domain just removed."""

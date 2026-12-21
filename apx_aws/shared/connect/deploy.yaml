@@ -33,6 +33,11 @@ Resources:
       Url: !Ref IssuerUrl
       ClientIdList:
         - sts.amazonaws.com
+      Tags:
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
 
   Boundary:
     Type: AWS::IAM::ManagedPolicy
@@ -135,6 +140,10 @@ Resources:
       Tags:
         - Key: action-platform:managed
           Value: "true"
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
       Policies:
         - PolicyName: deploy
           PolicyDocument:
@@ -399,7 +408,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the deploy role's policy changes; update the stack when it is behind the plugin's
-    Value: "10"
+    Value: "11"
   DeployRoleArn:
     Description: Paste on the platform - Plugins, AWS Lambda, Configure, Deploy role ARN
     Value: !GetAtt DeployRole.Arn
