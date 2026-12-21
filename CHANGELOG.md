@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.10.0 — 2026-12-21
+
+### Features
+- manage custom domains on the deployed Lambda (#124) (#130)
+
 ## v1.9.1 — 2026-12-20
 
 ### Refactoring
