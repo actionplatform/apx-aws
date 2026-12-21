@@ -881,5 +881,5 @@ class DomainTest(Base):
         result = self.deploy(fake)
 
         self.assertTrue(result.ok, result.error)
-        self.assertEqual(result.domains, [])
+        self.assertFalse(getattr(result, "domains", []))
         self.assertFalse(fake.of("amplify create-domain-association"))

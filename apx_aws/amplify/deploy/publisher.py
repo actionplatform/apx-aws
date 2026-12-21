@@ -87,14 +87,14 @@ class AmplifyPublisher(Publisher):
             app, branch.name, tuple(getattr(spec.context, "hostnames", ()) or ())
         )
 
-        return DeployResult(
-            ok=True,
-            target=self.target,
-            version=version,
-            url=url,
-            verified=True,
-            **({"domains": domains} if domains else {}),
+        result = DeployResult(
+            ok=True, target=self.target, version=version, url=url, verified=True
         )
+
+        if domains:
+            result.domains = domains
+
+        return result
 
     def ensure_idle(self, hosting: Hosting, app: App, branch: Branch) -> None:
         busy = hosting.jobs.running(app, branch.name)
