@@ -59,6 +59,16 @@ A scope that `[deploy.scopes]` does not map uses the `default` samconfig environ
 
 A repository needs no `samconfig.toml`. Without one the stack is the connected account's name, else `<app>-<scope>`; the region comes from `region` under `[deploy]` (or the connection); the deploy passes `--resolve-s3`, `--resolve-image-repos` when the built template has a `PackageType: Image` function, and the capabilities the built template needs (`CAPABILITY_IAM` for IAM or SAM resources, `CAPABILITY_NAMED_IAM` for named IAM resources, `CAPABILITY_AUTO_EXPAND` for a macro other than the SAM transform). A `samconfig.toml` that exists still wins: its stack name, bucket, image repositories and capabilities are kept, and the deploy only adds a capability it lacks.
 
+## Custom domains on aws/amplify
+
+The manual hostnames of the scope reach the target on every deploy. Each becomes an Amplify domain association whose subdomain is routed to the scope's branch (an association routed to another branch is pointed at the scope's), and the deploy answers one entry per hostname:
+
+- `pending`: the certificate is being requested or validated; the entry carries the certificate's validation CNAME for the platform to write in the domain's DNS zone
+- `active`: the certificate is validated; the entry's `target` is the host the hostname's CNAME points at
+- `failed`: Amplify refused the hostname or the association failed, with its reason
+
+A pending domain is bound again by the redeploys the platform queues. A hostname Amplify refuses never fails the deploy. The deploy role needs `amplify:CreateDomainAssociation`, `amplify:GetDomainAssociation` and `amplify:UpdateDomainAssociation`.
+
 ## Layout
 
 ```

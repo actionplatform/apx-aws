@@ -45,6 +45,14 @@ class Apps(ABC):
         """The custom domain associations of the app."""
 
     @abstractmethod
+    def associate(self, app: App, domain: str, prefix: str, branch: str) -> dict:
+        """The association of `domain`, its `prefix` routed to `branch`."""
+
+    @abstractmethod
+    def reassociate(self, app: App, association: dict, sub: dict, branch: str) -> dict:
+        """`association` with the subdomain `sub` routed to `branch` and the others as they were."""
+
+    @abstractmethod
     def delete(self, app: App) -> None: ...
 
 
