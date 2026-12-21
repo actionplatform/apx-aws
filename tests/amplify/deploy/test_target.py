@@ -717,3 +717,169 @@ class EnvironmentTest(Base):
 
         self.assertNotIn(SECRET, str(raised.exception))
         self.assertFalse(fake.of("amplify create-deployment"))
+
+
+CERTIFICATE = "_abc.shop.example.com. CNAME _def.acm-validations.aws."
+SUBDOMAIN = "@ CNAME d1abc.cloudfront.net"
+
+
+def association(status="PENDING_VERIFICATION", reason="", branch="test", **extra):
+    return {
+        "domainName": "shop.example.com",
+        "domainStatus": status,
+        "statusReason": reason,
+        "certificateVerificationDNSRecord": CERTIFICATE,
+        "subDomains": [
+            {
+                "subDomainSetting": {"prefix": "", "branchName": branch},
+                "dnsRecord": SUBDOMAIN,
+                "verified": status == "AVAILABLE",
+            }
+        ],
+        **extra,
+    }
+
+
+class FakeDomains(FakeAmplify):
+    def __init__(self, created=None, **kwargs):
+        super().__init__(app=True, branch=True, **kwargs)
+        self.created = created or association()
+
+    def answer(self, args):
+        key = " ".join(args[:2])
+
+        if key == "amplify create-domain-association":
+            self.domains = [self.created]
+
+            return {"domainAssociation": self.created}
+
+        if key == "amplify update-domain-association":
+            self.domains = [self.created]
+
+            return {"domainAssociation": self.created}
+
+        return super().answer(args)
+
+
+class DomainTest(Base):
+    def deploy(self, fake, *hostnames):
+        ctx = self.ctx()
+        ctx.hostnames = hostnames
+
+        with self.run_with(fake):
+            return AmplifyTarget().deploy(ctx)
+
+    def test_a_new_hostname_is_associated_with_the_scope_branch(self):
+        fake = FakeDomains(name=APP)
+
+        result = self.deploy(fake, "shop.example.com")
+
+        self.assertTrue(result.ok, result.error)
+        (create,) = fake.of("amplify create-domain-association")
+        self.assertEqual(create[create.index("--domain-name") + 1], "shop.example.com")
+        self.assertEqual(
+            json.loads(create[create.index("--sub-domain-settings") + 1]),
+            [{"prefix": "", "branchName": "test"}],
+        )
+
+    def test_a_pending_certificate_reports_its_validation_record(self):
+        result = self.deploy(FakeDomains(name=APP), "shop.example.com")
+
+        (entry,) = result.domains
+        self.assertEqual(entry["hostname"], "shop.example.com")
+        self.assertEqual(entry["state"], "pending")
+        self.assertEqual(entry["detail"], "PENDING_VERIFICATION")
+        self.assertEqual(
+            entry["validation"],
+            [
+                {
+                    "name": "_abc.shop.example.com.",
+                    "type": "CNAME",
+                    "value": "_def.acm-validations.aws.",
+                }
+            ],
+        )
+        self.assertNotIn("target", entry)
+
+    def test_a_validated_certificate_reports_the_host_the_cname_points_at(self):
+        fake = FakeDomains(
+            name=APP, created=association("AWAITING_APP_CNAME"), domains=[]
+        )
+
+        (entry,) = self.deploy(fake, "shop.example.com").domains
+
+        self.assertEqual(entry["state"], "active")
+        self.assertEqual(entry["target"], "d1abc.cloudfront.net")
+
+    def test_an_available_domain_is_active_without_a_new_association(self):
+        fake = FakeDomains(name=APP, domains=[association("AVAILABLE")])
+
+        (entry,) = self.deploy(fake, "shop.example.com").domains
+
+        self.assertEqual(entry["state"], "active")
+        self.assertEqual(entry["target"], "d1abc.cloudfront.net")
+        self.assertFalse(fake.of("amplify create-domain-association"))
+        self.assertFalse(fake.of("amplify update-domain-association"))
+
+    def test_a_failed_association_reports_its_reason(self):
+        fake = FakeDomains(
+            name=APP,
+            domains=[association("FAILED", "the certificate was not validated")],
+        )
+
+        (entry,) = self.deploy(fake, "shop.example.com").domains
+
+        self.assertEqual(entry["state"], "failed")
+        self.assertEqual(entry["detail"], "FAILED: the certificate was not validated")
+
+    def test_a_hostname_routed_to_another_branch_is_pointed_at_the_scope(self):
+        fake = FakeDomains(
+            name=APP,
+            domains=[association("AVAILABLE", branch="prod")],
+            created=association("AVAILABLE"),
+        )
+
+        (entry,) = self.deploy(fake, "shop.example.com").domains
+
+        (update,) = fake.of("amplify update-domain-association")
+        self.assertEqual(
+            json.loads(update[update.index("--sub-domain-settings") + 1]),
+            [{"prefix": "", "branchName": "test"}],
+        )
+        self.assertEqual(entry["state"], "active")
+
+    def test_amplify_refusing_a_hostname_fails_it_and_not_the_deploy(self):
+        fake = FakeDomains(name=APP)
+        answer = fake.answer
+
+        def denied(args):
+            if args[:2] == ["amplify", "create-domain-association"]:
+                raise DeployError("AccessDeniedException: CreateDomainAssociation")
+
+            return answer(args)
+
+        fake.answer = denied
+
+        result = self.deploy(fake, "shop.example.com")
+
+        self.assertTrue(result.ok, result.error)
+        (entry,) = result.domains
+        self.assertEqual(entry["state"], "failed")
+        self.assertIn("AccessDeniedException", entry["detail"])
+
+    def test_every_hostname_gets_an_entry_once(self):
+        fake = FakeDomains(name=APP)
+
+        result = self.deploy(fake, "shop.example.com", "SHOP.example.com.")
+
+        self.assertEqual(len(result.domains), 1)
+        self.assertEqual(len(fake.of("amplify create-domain-association")), 1)
+
+    def test_a_deploy_without_hostnames_touches_no_domain(self):
+        fake = FakeDomains(name=APP)
+
+        result = self.deploy(fake)
+
+        self.assertTrue(result.ok, result.error)
+        self.assertFalse(getattr(result, "domains", []))
+        self.assertFalse(fake.of("amplify create-domain-association"))

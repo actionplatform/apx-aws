@@ -56,5 +56,48 @@ class AmplifyApps(Apps):
             or []
         )
 
+    def associate(self, app: App, domain: str, prefix: str, branch: str) -> dict:
+        return (
+            self.aws(
+                "create-domain-association",
+                "--app-id",
+                app.id,
+                "--domain-name",
+                domain,
+                "--sub-domain-settings",
+                json.dumps([{"prefix": prefix, "branchName": branch}]),
+            ).get("domainAssociation")
+            or {}
+        )
+
+    def reassociate(self, app: App, association: dict, sub: dict, branch: str) -> dict:
+        wanted = (sub.get("subDomainSetting") or {}).get("prefix") or ""
+        rows = []
+
+        for other in association.get("subDomains") or []:
+            setting = other.get("subDomainSetting") or {}
+            prefix = setting.get("prefix") or ""
+            rows.append(
+                {
+                    "prefix": prefix,
+                    "branchName": branch
+                    if prefix == wanted
+                    else setting.get("branchName", ""),
+                }
+            )
+
+        return (
+            self.aws(
+                "update-domain-association",
+                "--app-id",
+                app.id,
+                "--domain-name",
+                association.get("domainName", ""),
+                "--sub-domain-settings",
+                json.dumps(rows),
+            ).get("domainAssociation")
+            or {}
+        )
+
     def delete(self, app: App) -> None:
         self.aws("delete-app", "--app-id", app.id)

@@ -237,8 +237,20 @@ class ConnectTaggingTest(unittest.TestCase):
             {"ForAllValues:StringNotEquals": {"aws:TagKeys": "action-platform:prefix"}},
         )
 
+    def test_only_the_platforms_certificates_can_be_deleted(self):
+        statement = self.statements["DeletePlatformCertificates"]
+
+        self.assertEqual(
+            self.actions("DeletePlatformCertificates"), ["acm:DeleteCertificate"]
+        )
+        self.assertEqual(
+            statement["Condition"]["StringEquals"],
+            {"aws:ResourceTag/action-platform:managed-by": "action-platform"},
+        )
+        self.assertNotIn("acm:DeleteCertificate", self.actions("DomainCertificates"))
+
     def test_the_template_version_says_the_policy_changed(self):
-        self.assertEqual(self.version, "9")
+        self.assertEqual(self.version, "10")
 
 
 ACCOUNT = "123456789012"
