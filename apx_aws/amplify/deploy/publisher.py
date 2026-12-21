@@ -10,6 +10,7 @@ from action_platform.runtime.logging import emit
 
 from apx_aws.amplify.abc import Publisher
 from apx_aws.amplify.deploy import buildspec
+from apx_aws.amplify.deploy.domains import DomainBinder
 from apx_aws.amplify.deploy.hosting import Hosting
 from apx_aws.amplify.deploy.models import App, Branch, failure_of, url_of
 from apx_aws.amplify.deploy.spec import Spec
@@ -82,10 +83,18 @@ class AmplifyPublisher(Publisher):
             )
 
         hosting.branches.record(app, branch, version, self.line(spec))
+        domains = DomainBinder(hosting).bind(
+            app, branch.name, tuple(getattr(spec.context, "hostnames", ()) or ())
+        )
 
-        return DeployResult(
+        result = DeployResult(
             ok=True, target=self.target, version=version, url=url, verified=True
         )
+
+        if domains:
+            result.domains = domains
+
+        return result
 
     def ensure_idle(self, hosting: Hosting, app: App, branch: Branch) -> None:
         busy = hosting.jobs.running(app, branch.name)
