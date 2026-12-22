@@ -48,6 +48,11 @@ def described(status: str, record: dict | None = None) -> dict:
     }
 
 
+VALIDATION = {
+    "name": RECORD["Name"],
+    "type": RECORD["Type"],
+    "value": RECORD["Value"],
+}
 MANAGED = [{"Key": "action-platform:managed-by", "Value": "action-platform"}]
 OLD = "arn:aws:acm:us-east-1:111:certificate/old"
 BOUND = {"DomainName": HOST, "DomainCertificateArn": OLD}
@@ -393,6 +398,7 @@ class DeployBindsDomainsTest(unittest.TestCase):
         self.files: list[dict] = []
         self.parameters: list[dict] = []
         self.tags: list[dict] = []
+        self.status = "ISSUED"
 
     def run_shell(self, args, cwd=None, env=None):
         self.calls.append([Path(args[0]).name, *args[1:]])
@@ -425,22 +431,27 @@ class DeployBindsDomainsTest(unittest.TestCase):
             return json.dumps(
                 {
                     "CertificateSummaryList": [
-                        {"DomainName": HOST, "CertificateArn": ARN, "Status": "ISSUED"}
+                        {
+                            "DomainName": HOST,
+                            "CertificateArn": ARN,
+                            "Status": self.status,
+                        }
                     ]
                 }
             )
 
         if key == "acm describe-certificate":
-            return json.dumps(described("ISSUED"))
+            return json.dumps(described(self.status, RECORD))
 
         if key == "acm list-tags-for-certificate":
             return json.dumps({"Tags": self.tags})
 
         return "{}"
 
-    def deploy(self, hostnames: tuple[str, ...] = ()):
+    def deploy(self, hostnames: tuple[str, ...] = (), bind_only: bool = False):
         ctx = Context(repo_root=self.root, next_version="1.0.0", stage="dev")
         ctx.hostnames = hostnames
+        ctx.bind_only = bind_only
 
         with mock.patch.multiple(
             shell, run=self.run_shell, require=lambda tool, hint: [f"/usr/bin/{tool}"]
@@ -453,6 +464,48 @@ class DeployBindsDomainsTest(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertIn({"DomainName": HOST, "DomainCertificateArn": ARN}, self.files)
         self.assertEqual(result.domains[0]["target"], REGIONAL)
+
+    def sam(self) -> list[str]:
+        return [c[1] for c in self.calls if c[0] == "sam"]
+
+    def test_a_bind_only_deploy_of_a_pending_certificate_ships_nothing(self):
+        self.status = "PENDING_VALIDATION"
+
+        result = self.deploy(hostnames=(HOST,), bind_only=True)
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.url, "https://x")
+        self.assertEqual(result.domains[0]["state"], "pending")
+        self.assertEqual(result.domains[0]["validation"], [VALIDATION])
+        self.assertEqual(self.sam(), [])
+
+    def test_a_bind_only_deploy_of_an_issued_certificate_deploys(self):
+        result = self.deploy(hostnames=(HOST,), bind_only=True)
+
+        self.assertTrue(result.ok)
+        self.assertIn("deploy", self.sam())
+        self.assertEqual(result.domains[0]["target"], REGIONAL)
+
+    def test_a_bind_only_deploy_that_releases_a_hostname_deploys(self):
+        self.status = "PENDING_VALIDATION"
+        self.parameters = [
+            {"ParameterKey": "DomainName", "ParameterValue": "old.example.com"},
+            {"ParameterKey": "DomainCertificateArn", "ParameterValue": OLD},
+        ]
+        self.tags = MANAGED
+
+        self.deploy(hostnames=(HOST,), bind_only=True)
+
+        self.assertIn("deploy", self.sam())
+
+    def test_a_deploy_of_a_pending_certificate_still_ships(self):
+        self.status = "PENDING_VALIDATION"
+
+        result = self.deploy(hostnames=(HOST,))
+
+        self.assertTrue(result.ok)
+        self.assertIn("deploy", self.sam())
+        self.assertEqual(result.domains[0]["state"], "pending")
 
     def test_without_hostnames_acm_is_never_called(self):
         result = self.deploy()
