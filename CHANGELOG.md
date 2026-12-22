@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.12.2 — 2026-12-22
+
+### Bug Fixes
+- let the pypi target serve library-production (#155) (#156)
+
 ## v1.12.1 — 2026-12-22
 
 ### Bug Fixes
