@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.12.1 — 2026-12-22
+
+### Bug Fixes
+- answer pending bindings of a bind-only deploy without sam deploy (#150) (#151)
+
 ## v1.12.0 — 2026-12-21
 
 ### Features
