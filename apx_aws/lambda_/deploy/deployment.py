@@ -9,7 +9,7 @@ from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import emit
 
 from apx_aws.lambda_.deploy import native, workload
-from apx_aws.lambda_.deploy.domains import Certificates, DomainBinder
+from apx_aws.lambda_.deploy.domains import ACTIVE, Certificates, DomainBinder
 from apx_aws.lambda_.deploy.parts import Parts
 from apx_aws.lambda_.deploy.sam import HINT
 from apx_aws.lambda_.deploy.spec import Spec
@@ -37,15 +37,21 @@ class Deployment:
         access = self.target.credentials(ctx, spec).access(spec)
         parts = self.target.parts(spec, access)
         self._guard(spec)
-        parts.sam.build()
-        self._reject_native(spec)
-        parts.stack.clear_failed_creation()
         binder = DomainBinder(
             spec, Certificates(spec.region, access, tags=spec.labels.tags)
         )
-        plan = binder.plan(
-            getattr(ctx, "hostnames", ()), parameters_of(parts.stack.describe())
-        )
+        hostnames = getattr(ctx, "hostnames", ())
+
+        if getattr(ctx, "bind_only", False) and hostnames:
+            probed = self._probe(spec, parts, binder, hostnames)
+
+            if probed is not None:
+                return probed
+
+        parts.sam.build()
+        self._reject_native(spec)
+        parts.stack.clear_failed_creation()
+        plan = binder.plan(hostnames, parameters_of(parts.stack.describe()))
         parameters = {**self._inject(spec, variables), **plan.parameters}
         failed = self._publish(spec, parts, parameters)
 
@@ -73,6 +79,36 @@ class Deployment:
             result.domains = domains
 
         return result
+
+    def _probe(
+        self,
+        spec: Spec,
+        parts: Parts,
+        binder: DomainBinder,
+        hostnames: tuple[str, ...],
+    ) -> DeployResult | None:
+        """A bind attempt whose certificate has not issued answers the bindings from the stack as it runs, without shipping the release again; None when the deploy must run: a binding is active, a hostname leaves the stack or the stack answers no URL."""
+        described = parts.stack.describe()
+        plan = binder.plan(hostnames, parameters_of(described))
+        url = url_of(outputs_of(described))
+
+        if plan.released or not url:
+            return None
+
+        if any(row["state"] == ACTIVE for row in plan.bindings):
+            return None
+
+        emit(
+            "aws/lambda: no certificate issued yet: the bindings answered without a deploy"
+        )
+
+        return DeployResult(
+            ok=True,
+            target=self.target.name,
+            version=spec.version,
+            url=url,
+            domains=plan.bindings,
+        )
 
     def _guard(self, spec: Spec) -> None:
         if spec.connected and not spec.template.takes_boundary:
