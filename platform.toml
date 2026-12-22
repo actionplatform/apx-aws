@@ -18,6 +18,7 @@ kind = "pypi"
 run_by = "github_actions"
 workflow = "python-publish-pypi.yml"
 package = "apx-aws"
+stages = ["library-production"]
 
 [[scopes]]
 name = "library-production"
