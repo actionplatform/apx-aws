@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.12.3 — 2026-12-25
+
+### Bug Fixes
+- reuse the account's OIDC provider when the secrets stack owns none (#160) (#161)
+
 ## v1.12.2 — 2026-12-22
 
 ### Bug Fixes
