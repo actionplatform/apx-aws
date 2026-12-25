@@ -399,6 +399,27 @@ class ConnectTest(unittest.TestCase):
             )
         )
 
+    def test_a_stack_that_owns_no_provider_reuses_the_one_in_the_account(self):
+        command = SsmBackend.options[0].action_copy
+        owned = command.index("describe-stack-resources")
+        listed = command.index("list-open-id-connect-providers")
+
+        self.assertLess(command.index("OidcProviderArn"), owned)
+        self.assertLess(owned, listed)
+        self.assertIn("LogicalResourceId=='Provider'", command)
+
+    def test_a_stack_left_rolled_back_is_deleted_before_the_deploy(self):
+        command = SsmBackend.options[0].action_copy
+
+        self.assertIn("!= ROLLBACK_COMPLETE", command)
+        self.assertLess(
+            command.index("delete-stack"), command.index("cloudformation deploy")
+        )
+        self.assertLess(
+            command.index("stack-delete-complete"),
+            command.index("cloudformation deploy"),
+        )
+
     def test_the_command_never_names_the_lambda_stack(self):
         self.assertNotIn("action-platform-connect ", SsmBackend.options[0].action_copy)
 
