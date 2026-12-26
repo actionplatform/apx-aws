@@ -606,6 +606,63 @@ class BuildspecTest(unittest.TestCase):
         self.assertFalse(buildspec.matches("b.css", "**/*.js"))
 
 
+class ArtifactRootTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.outside = Path(tmp.name) / "outside"
+
+        for folder in (self.root / "out", self.outside):
+            folder.mkdir(parents=True)
+
+        (self.outside / "secret.txt").write_text("secret")
+        (self.root / "out" / "index.html").write_text("ok")
+
+    def build(self, base: str) -> Path:
+        return buildspec.build(self.root, buildspec.Buildspec([], base, ["**/*"], {}))
+
+    def assert_refused(self, base: str):
+        with self.assertRaisesRegex(DeployError, "outside the project root"):
+            self.build(base)
+
+    def names(self) -> list[str]:
+        data = buildspec.archive(self.build("out"), ["**/*"])
+
+        with zipfile.ZipFile(BytesIO(data)) as zf:
+            return zf.namelist()
+
+    def test_a_parent_base_directory_is_refused(self):
+        self.assert_refused("../outside")
+        self.assert_refused("out/../../outside")
+
+    def test_an_absolute_base_directory_is_refused(self):
+        self.assert_refused(str(self.outside))
+
+    def test_a_base_directory_linked_out_of_the_tree_is_refused(self):
+        (self.root / "dist").symlink_to(self.outside)
+
+        self.assert_refused("dist")
+
+    def test_a_base_directory_linked_inside_the_tree_is_built(self):
+        (self.root / "dist").symlink_to(self.root / "out")
+
+        self.assertEqual(self.build("dist"), (self.root / "out").resolve())
+
+    def test_links_leaving_the_base_directory_are_not_archived(self):
+        (self.root / "private.txt").write_text("private")
+        (self.root / "out" / "file.txt").symlink_to(self.outside / "secret.txt")
+        (self.root / "out" / "parent.txt").symlink_to(self.root / "private.txt")
+        (self.root / "out" / "folder").symlink_to(self.outside)
+
+        self.assertEqual(self.names(), ["index.html"])
+
+    def test_links_inside_the_base_directory_are_archived(self):
+        (self.root / "out" / "copy.html").symlink_to(self.root / "out" / "index.html")
+
+        self.assertEqual(self.names(), ["copy.html", "index.html"])
+
+
 class PluginTest(unittest.TestCase):
     def test_it_asks_for_the_same_account_as_aws_lambda(self):
         option = AwsAmplifyPlugin.options[0]

@@ -110,7 +110,13 @@ def build(root: Path, spec: Buildspec) -> Path:
                 f"the amplify.yml build failed: {result.output.strip()[-1500:]}"
             )
 
-    out = root / spec.base
+    out = (root / spec.base).resolve()
+
+    if not out.is_relative_to(root.resolve()):
+        raise DeployError(
+            f"amplify.yml's artifacts.baseDirectory {spec.base}/ is outside the project root: "
+            "it must be a directory of the repository"
+        )
 
     if not out.is_dir():
         raise DeployError(
@@ -125,10 +131,18 @@ def archive(out: Path, patterns: list[str]) -> bytes:
     """The artifacts under `out` that match `patterns`, zipped with `out` as the root."""
     buffer = io.BytesIO()
     count = 0
+    base = out.resolve()
 
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(out.rglob("*")):
             if not path.is_file():
+                continue
+
+            if not path.resolve().is_relative_to(base):
+                emit(
+                    f"aws/amplify: skipped `{path.relative_to(out).as_posix()}`, "
+                    f"a link out of {out.name}/"
+                )
                 continue
 
             name = path.relative_to(out).as_posix()
