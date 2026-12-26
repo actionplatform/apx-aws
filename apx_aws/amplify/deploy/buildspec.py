@@ -5,7 +5,6 @@ from __future__ import annotations
 import fnmatch
 import io
 import json
-import os
 import shutil
 import zipfile
 from dataclasses import dataclass
@@ -14,6 +13,7 @@ from pathlib import Path
 import yaml
 from action_platform.core.exception import DeployError
 from action_platform.core.process import stream
+from action_platform.plugins import base_env
 from action_platform.runtime.logging import emit
 
 SKIPPED = ("nvm ",)
@@ -25,6 +25,7 @@ class Buildspec:
     commands: list[str]
     base: str
     files: list[str]
+    env: dict[str, str]
 
     @classmethod
     def parse(cls, text: str) -> Buildspec:
@@ -50,6 +51,7 @@ class Buildspec:
             for c in ((phases.get(phase) or {}).get("commands") or [])
         ]
         artifacts = frontend.get("artifacts") or {}
+        declared = (data.get("env") or {}).get("variables") or {}
         base = str(artifacts.get("baseDirectory") or "").strip().strip("/")
 
         if not base:
@@ -59,6 +61,7 @@ class Buildspec:
             commands=commands,
             base=base,
             files=[str(f) for f in artifacts.get("files") or ["**/*"]],
+            env={str(k): "" if v is None else str(v) for k, v in declared.items()},
         )
 
     @property
@@ -84,11 +87,9 @@ def server_of(package_json: str | None) -> str | None:
     return next((name for name in SERVERS if name in deps), None)
 
 
-def build_env() -> dict[str, str]:
-    """The build's environment: the process's without AWS credentials or the platform's connection options, which the repository's commands never need."""
-    return {
-        k: v for k, v in os.environ.items() if not k.startswith(("AWS_", "AP_"))
-    } | {"CI": "true"}
+def build_env(declared: dict[str, str]) -> dict[str, str]:
+    """The build's environment: the allow-listed base one, `CI` and the buildspec's own variables."""
+    return base_env({"CI": "true", **declared})
 
 
 def build(root: Path, spec: Buildspec) -> Path:
@@ -101,7 +102,7 @@ def build(root: Path, spec: Buildspec) -> Path:
         result = stream(
             [shutil.which("bash") or "bash", "-c", script],
             cwd=root,
-            env=build_env(),
+            env=build_env(spec.env),
         )
 
         if not result.ok:
