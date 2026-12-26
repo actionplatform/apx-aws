@@ -565,19 +565,40 @@ class BuildspecTest(unittest.TestCase):
         self.assertEqual(spec.base, "out")
         self.assertEqual(spec.tools, ["echo", "mkdir"])
 
-    def test_the_build_gets_no_aws_credentials_or_connection_options(self):
+    def test_the_build_gets_only_the_allow_listed_host_variables(self):
         with mock.patch.dict(
             "os.environ",
-            {
-                "AWS_SECRET_ACCESS_KEY": "x",
-                "AP_AWS_LAMBDA_ROLE_ARN": "y",
-                "PATH": "/bin",
-            },
+            {"AWS_REGION": "x", "DATABASE_URL": "y", "PATH": "/bin"},
             clear=True,
         ):
-            env = buildspec.build_env()
+            env = buildspec.build_env({})
 
         self.assertEqual(env, {"PATH": "/bin", "CI": "true"})
+
+    def test_the_buildspec_variables_reach_the_build(self):
+        spec = buildspec.Buildspec.parse(
+            "env:\n  variables:\n    NEXT_PUBLIC_SITE: docs\n    PORT: 3000\n"
+            "    EMPTY:\n" + AMPLIFY_YML.replace("version: 1\n", "")
+        )
+
+        with (
+            mock.patch.dict("os.environ", {"PATH": "/bin"}, clear=True),
+            mock.patch.object(buildspec, "stream") as stream,
+            TemporaryDirectory() as root,
+        ):
+            (Path(root) / spec.base).mkdir()
+            buildspec.build(Path(root), spec)
+
+        self.assertEqual(
+            stream.call_args.kwargs["env"],
+            {
+                "PATH": "/bin",
+                "CI": "true",
+                "NEXT_PUBLIC_SITE": "docs",
+                "PORT": "3000",
+                "EMPTY": "",
+            },
+        )
 
     def test_patterns_pick_the_files(self):
         self.assertTrue(buildspec.matches("a/b.js", "**/*.js"))
