@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.12.4 — 2026-12-26
+
+### Bug Fixes
+- build Amplify apps with the allow-listed environment (#165) (#167)
+
 ## v1.12.3 — 2026-12-25
 
 ### Bug Fixes
