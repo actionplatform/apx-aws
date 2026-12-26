@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
+
 from action_platform.core.context import Context
 from action_platform.core.exception import ActionPlatformError, DeployError
 from action_platform.plugins import hosted
 from action_platform.remote.client import Remote
+from action_platform.remote.link import linked
 
 from apx_aws.shared.abc import Access, AccountSpec, Credentials
+from apx_aws.shared.account.session import AUDIENCE
 from apx_aws.shared.account.sts import exchange
 from apx_aws.shared.runtime import shell
 
@@ -85,13 +89,11 @@ def assume_role(
     ctx: Context, role_arn: str, session_name: str, region: str | None
 ) -> dict[str, str]:
     """Temporary credentials for `role_arn` from an OIDC token: the platform's for a deploy it runs, the platform the CLI is logged in to otherwise."""
-    token = ctx.identity_token("sts.amazonaws.com")
+    token = ctx.identity_token(AUDIENCE)
 
     if token is None:
         try:
-            token = Remote.from_credentials().identity_token("sts.amazonaws.com")[
-                "token"
-            ]
+            token = platform_token(ctx)
         except ActionPlatformError as e:
             raise DeployError(
                 f"role_arn is set but nothing can sign an identity token here: {e}. "
@@ -99,3 +101,41 @@ def assume_role(
             ) from e
 
     return exchange(token, role_arn, session_name, region)
+
+
+def platform_token(ctx: Context) -> str:
+    """A token from the platform the CLI is logged in to, asked with the arguments the installed client takes."""
+    remote = Remote.from_credentials()
+    accepted = inspect.signature(remote.identity_token).parameters
+
+    if "project_id" not in accepted:
+        return remote.identity_token(AUDIENCE)["token"]
+
+    if "scope" in accepted and not ctx.stage:
+        raise ActionPlatformError("the deploy names no scope to sign a token for")
+
+    project_id, app_id = platform_ids(ctx)
+    known = {
+        "project_id": project_id,
+        "app_id": app_id,
+        "scope": ctx.stage,
+        "version": ctx.tag or None,
+    }
+    arguments = {name: value for name, value in known.items() if name in accepted}
+
+    return remote.identity_token(AUDIENCE, **arguments)["token"]
+
+
+def platform_ids(ctx: Context) -> tuple[str, str]:
+    """The ids of the checkout's project and app on the platform."""
+    link = linked(ctx.repo_root)
+
+    if link is None:
+        raise ActionPlatformError("this checkout is no app on the platform")
+
+    for project in link.remote.projects():
+        for app in project.apps:
+            if app.registry_id == link.app.id:
+                return project.id, app.id
+
+    raise ActionPlatformError(f"{link.app.name} has no project on {link.server}")
