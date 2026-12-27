@@ -8,7 +8,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from apx_aws.rds import RdsProvider
+from apx_aws.secrets_manager import SecretsManagerBackend
 from apx_aws.shared.account.connect import connect_command
+from apx_aws.shared.naming.grants import AMPLIFY, LAMBDA, SSM, Grant, digest_of
 from apx_aws.shared.naming.installation import key_of
 from apx_aws.ssm import SsmBackend
 
@@ -17,10 +19,16 @@ OURS = "https://platform.example.com"
 OTHER = "https://other.example.com"
 KEY = key_of(OURS)
 COMMANDS = {
-    "action-platform-connect": connect_command(),
-    "action-platform-secrets": SsmBackend.options[0].action_copy,
-    "action-platform-databases": RdsProvider.options[0].action_copy,
+    "lambda-deploy": connect_command(LAMBDA),
+    "amplify-deploy": connect_command(AMPLIFY),
+    "ssm-secrets": SsmBackend.options[0].action_copy,
+    "secretsmanager-secrets": SecretsManagerBackend.options[0].action_copy,
+    "rds-database": RdsProvider.options[0].action_copy,
 }
+
+
+def named(grant: str, organization: str = "acme") -> str:
+    return f"action-platform-{KEY}-{organization}-{grant}"
 
 
 def provider(url: str) -> str:
@@ -28,13 +36,7 @@ def provider(url: str) -> str:
 
 
 def stack(issuer: str, status: str = "UPDATE_COMPLETE", **more: str) -> dict:
-    parameters = {
-        "IssuerUrl": issuer,
-        "Organization": "acme",
-        "Organizations": "",
-        "OidcProviderArn": "",
-        **more,
-    }
+    parameters = {"IssuerUrl": issuer, "OidcProviderArn": "", **more}
     own = "" if parameters["OidcProviderArn"] else provider(issuer)
 
     return {"status": status, "parameters": parameters, "provider": own}
@@ -91,56 +93,53 @@ class ConnectCommandTest(unittest.TestCase):
 
         return self.state()["stacks"]
 
-    def test_an_account_without_a_stack_gets_the_platforms_own(self):
+    def test_each_grant_gets_a_stack_of_its_own(self):
         for name, command in COMMANDS.items():
             with self.subTest(name):
                 self.given({})
                 stacks = self.connected(command)
 
-                self.assertEqual(list(stacks), [f"{name}-{KEY}"])
-                found = stacks[f"{name}-{KEY}"]["parameters"]
+                self.assertEqual(list(stacks), [named(name)])
+                found = stacks[named(name)]["parameters"]
                 self.assertEqual(found["Installation"], KEY)
                 self.assertEqual(found["IssuerUrl"], OURS)
+                self.assertEqual(found["Organization"], "acme")
+                self.assertEqual(found["OrganizationCode"], "acme")
                 self.assertEqual(self.state()["providers"], [provider(OURS)])
 
-    def test_a_stack_of_another_platform_is_never_touched(self):
-        for name, command in COMMANDS.items():
-            for status in ("UPDATE_COMPLETE", "ROLLBACK_COMPLETE"):
-                with self.subTest(name, status=status):
-                    other = stack(OTHER, status)
-                    self.given({name: other})
-                    stacks = self.connected(command)
+    def test_a_long_organization_is_coded_as_the_plugin_codes_it(self):
+        organization = "a-very-long-organization-slug-for-a-role"
+        grant = Grant(SSM, KEY, organization)
+        self.given({})
+        stacks = self.connected(COMMANDS["ssm-secrets"], organization=organization)
+        found = stacks[grant.stack]["parameters"]
 
-                    self.assertEqual(stacks[name], other)
-                    self.assertEqual(
-                        stacks[f"{name}-{KEY}"]["parameters"]["IssuerUrl"], OURS
-                    )
-                    self.assertIn(provider(OTHER), self.state()["providers"])
+        self.assertEqual(found["OrganizationCode"], grant.code)
+        self.assertLessEqual(len(grant.role_name), 64)
 
-    def test_the_platforms_old_stack_is_updated_in_place_with_its_names(self):
-        for name, command in COMMANDS.items():
-            with self.subTest(name):
-                self.given({name: stack(OURS)})
-                stacks = self.connected(command, organization="beta")
+    def test_the_database_stack_is_told_the_organizations_hash(self):
+        self.given({})
+        stacks = self.connected(COMMANDS["rds-database"])
 
-                self.assertEqual(list(stacks), [name])
-                found = stacks[name]
-                self.assertEqual(found["parameters"]["Installation"], "")
-                self.assertEqual(found["parameters"]["Organizations"], "acme")
-                self.assertEqual(found["provider"], provider(OURS))
+        self.assertEqual(
+            stacks[named("rds-database")]["parameters"]["OrganizationHash"],
+            digest_of("acme", 8),
+        )
 
-    def test_organizations_of_one_platform_share_its_stack(self):
-        for name, command in COMMANDS.items():
-            with self.subTest(name):
-                self.given({name: stack(OTHER)})
+    def test_stacks_of_other_platforms_organizations_and_older_names_stay(self):
+        others = {
+            "action-platform-connect": stack(OURS),
+            "action-platform-secrets": stack(OURS),
+            "action-platform-databases": stack(OTHER),
+        }
+        self.given(others)
 
-                for organization in ("acme", "beta", "gamma", "beta"):
-                    stacks = self.connected(command, organization=organization)
+        for organization in ("acme", "beta"):
+            for command in COMMANDS.values():
+                stacks = self.connected(command, organization=organization)
 
-                found = stacks[f"{name}-{KEY}"]["parameters"]
-                self.assertEqual(len(stacks), 2)
-                self.assertEqual(found["Organization"], "beta")
-                self.assertEqual(found["Organizations"], "acme,gamma")
+        self.assertEqual({k: stacks[k] for k in others}, others)
+        self.assertEqual(len(stacks), len(others) + 2 * len(COMMANDS))
 
     def test_the_connect_stacks_share_the_provider_of_the_platform(self):
         self.given({})
@@ -161,15 +160,15 @@ class ConnectCommandTest(unittest.TestCase):
             with self.subTest(name):
                 mine = stack(OURS)
                 mine["parameters"]["OidcProviderArn"] = provider(OURS)
-                self.given({name: mine})
+                self.given({named(name): mine})
                 stacks = self.connected(command)
 
-                self.assertEqual(stacks[name]["provider"], provider(OURS))
+                self.assertEqual(stacks[named(name)]["provider"], provider(OURS))
 
     def test_a_provider_the_account_lost_is_created_after_the_deploy(self):
         for name, command in COMMANDS.items():
             with self.subTest(name):
-                self.given({name: stack(OURS, OidcProviderArn=provider(OURS))})
+                self.given({named(name): stack(OURS, OidcProviderArn=provider(OURS))})
                 self.connected(command)
 
                 self.assertEqual(self.state()["providers"], [provider(OURS)])
@@ -178,10 +177,10 @@ class ConnectCommandTest(unittest.TestCase):
         for name, command in COMMANDS.items():
             with self.subTest(name):
                 failed = stack(OURS, "ROLLBACK_COMPLETE")
-                self.given({f"{name}-{KEY}": {**failed, "provider": ""}})
+                self.given({named(name): {**failed, "provider": ""}})
                 stacks = self.connected(command)
 
-                self.assertEqual(stacks[f"{name}-{KEY}"]["status"], "CREATE_COMPLETE")
+                self.assertEqual(stacks[named(name)]["status"], "CREATE_COMPLETE")
                 self.assertTrue(self.called("cloudformation", "wait"))
 
     def test_any_failed_step_stops_the_command(self):
@@ -194,7 +193,7 @@ class ConnectCommandTest(unittest.TestCase):
             ):
                 with self.subTest(name, broken=broken):
                     mine = stack(OURS, OidcProviderArn="")
-                    self.given({name: {**mine, "provider": ""}}, **broken)
+                    self.given({named(name): {**mine, "provider": ""}}, **broken)
                     done = self.paste(command)
 
                     self.assertNotEqual(done.returncode, 0)

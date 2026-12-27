@@ -1,0 +1,167 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Action Platform - AWS Amplify deploys of one organization. The platform's OIDC tokens assume one role; the app's session tag scopes every Amplify app and branch to that app. IAM only, no code, no AWS key.
+
+Parameters:
+  IssuerUrl:
+    Type: String
+    AllowedPattern: "^https://[^/].*[^/]$"
+    Description: The platform's public url, the OIDC issuer (https://platform.example.com), no trailing slash
+  Organization:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    Description: The organization slug on the platform; the role trusts its tokens alone
+  OrganizationCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]{1,25}$"
+    Description: The organization as the role name holds it, computed by the connect command
+  OidcProviderArn:
+    Type: String
+    Default: ""
+    Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url). Empty creates one.
+  Installation:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{12}$"
+    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives
+
+Conditions:
+  CreateProvider: !Equals [!Ref OidcProviderArn, ""]
+
+Resources:
+  Provider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: !Ref IssuerUrl
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "ap-${Installation}-${OrganizationCode}-amplify-deploy"
+      Path: !Sub "/action-platform/${Installation}/${Organization}/amplify/"
+      Description: Deploys the organization's apps to AWS Amplify Hosting, one app at a time by the session tag action-platform:prefix.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !Sub
+        - |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"Federated": "${ProviderArn}"},
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {"${Host}:aud": "sts.amazonaws.com"},
+                  "StringLike": {"${Host}:sub": "org:${Organization}:project:*"}
+                }
+              },
+              {
+                "Effect": "Allow",
+                "Principal": {"Federated": "${ProviderArn}"},
+                "Action": "sts:TagSession",
+                "Condition": {
+                  "StringEquals": {"${Host}:aud": "sts.amazonaws.com"},
+                  "StringLike": {
+                    "${Host}:sub": "org:${Organization}:project:*",
+                    "aws:RequestTag/action-platform:prefix": "ap-${Organization}-*"
+                  },
+                  "ForAllValues:StringEquals": {"aws:TagKeys": ["action-platform:prefix"]}
+                }
+              }
+            ]
+          }
+        - Host: !Select [1, !Split ["https://", !Ref IssuerUrl]]
+          ProviderArn: !If [CreateProvider, !Ref Provider, !Ref OidcProviderArn]
+      Tags:
+        - Key: action-platform:managed
+          Value: "true"
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
+        - Key: action-platform:service
+          Value: amplify
+      Policies:
+        - PolicyName: amplify-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AmplifyListApps
+                Effect: Allow
+                Action: amplify:ListApps
+                Resource: "*"
+              - Sid: AmplifyCreateAppWithItsOwnPrefix
+                Effect: Allow
+                Action: amplify:CreateApp
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
+              - Sid: AmplifyTagOwnAppsAndBranches
+                Effect: Allow
+                Action: amplify:TagResource
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
+                  StringEqualsIfExists:
+                    aws:ResourceTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
+              - Sid: AmplifyCreateBranchWithItsOwnPrefix
+                Effect: Allow
+                Action: amplify:CreateBranch
+                Resource: !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
+              - Sid: AmplifyOwnAppsAndBranches
+                Effect: Allow
+                Action:
+                  - amplify:GetApp
+                  - amplify:UpdateApp
+                  - amplify:DeleteApp
+                  - amplify:GetBranch
+                  - amplify:UpdateBranch
+                  - amplify:DeleteBranch
+                  - amplify:ListDomainAssociations
+                  - amplify:ListTagsForResource
+                  - amplify:UntagResource
+                Resource: !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
+              - Sid: AmplifyListBranches
+                Effect: Allow
+                Action: amplify:ListBranches
+                Resource: !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*"
+              - Sid: AmplifyDeploymentsAndJobs
+                Effect: Allow
+                Action:
+                  - amplify:CreateDeployment
+                  - amplify:StartDeployment
+                  - amplify:ListJobs
+                  - amplify:GetJob
+                Resource:
+                  - !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*/deployments/*"
+                  - !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*/jobs/*"
+              - Sid: ReadinessSimulatesItself
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:SimulatePrincipalPolicy
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/${Installation}/${Organization}/amplify/ap-${Installation}-${OrganizationCode}-amplify-deploy"
+
+Outputs:
+  TemplateVersion:
+    Description: Bumped when the role's policy changes; update the stack when it is behind the plugin's
+    Value: "1"
+  DeployRoleArn:
+    Description: The role the platform assumes; the connection takes this account's ID
+    Value: !GetAtt DeployRole.Arn

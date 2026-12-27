@@ -8,8 +8,21 @@ import re
 LENGTH = 12
 CONNECT_ROLE = re.compile(r":role/action-platform/ActionPlatform(?:Deploy|Secrets)$")
 OWN_ROLE = re.compile(
-    rf":role/action-platform/ActionPlatform(?:Deploy|Secrets)-([0-9a-f]{{{LENGTH}}})$"
+    rf":role/action-platform/ActionPlatform(?:Deploy|Secrets|SecretsManager)-([0-9a-f]{{{LENGTH}}})$"
 )
+
+
+LEGACY_ROLE = re.compile(
+    r"arn:aws:iam::(\d{12}):role/action-platform/"
+    r"ActionPlatform(?:Deploy|Secrets|SecretsManager)(?:-[0-9a-f]{12})?"
+)
+
+
+def account_behind(role: str) -> str:
+    """The account of a role named after a connect stack that had one role for every organization; empty for any other role."""
+    found = LEGACY_ROLE.fullmatch(role)
+
+    return found.group(1) if found else ""
 
 
 def key_of(issuer: str) -> str:

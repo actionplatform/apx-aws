@@ -1,6 +1,5 @@
 import re
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import yaml
@@ -8,102 +7,91 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.lambda_.deploy.limits import stack_name
 from apx_aws.lambda_.tools import cli
+from apx_aws.shared.account.connect import template_of
+from apx_aws.shared.naming.grants import AMPLIFY, LAMBDA
 from apx_aws.shared.naming.installation import key_of
 from apx_aws.shared.naming.naming import AppRef, Prefix, prefix_for
-
-TEMPLATE = Path(__file__).parents[3] / "apx_aws/shared/connect/deploy.yaml"
 
 
 class ConnectStackTest(unittest.TestCase):
     def setUp(self):
-        self.text = TEMPLATE.read_text()
+        self.texts = {
+            service: template_of(service).read_text() for service in (LAMBDA, AMPLIFY)
+        }
 
-    def test_more_organizations_are_optional_so_old_stacks_update(self):
-        self.assertIn(
-            '  Organizations:\n    Type: CommaDelimitedList\n    Default: ""', self.text
-        )
+    def test_each_target_has_its_own_role_path_and_policy(self):
+        for service, text in self.texts.items():
+            self.assertIn(
+                f'"ap-${{Installation}}-${{OrganizationCode}}-{service.slug}"', text
+            )
+            self.assertIn(
+                f'"/action-platform/${{Installation}}/${{Organization}}/{service.name}/"',
+                text,
+            )
+            self.assertIn(f"PolicyName: {service.slug}", text)
 
-    def test_every_trusted_organization_is_a_list_entry(self):
-        self.assertIn('"${Host}:sub": ["org:${Trusted}:*"]', self.text)
-        self.assertIn(
-            '"aws:RequestTag/action-platform:prefix": ["ap-${Prefixes}-*"]', self.text
-        )
+        self.assertNotIn("amplify:", self.texts[LAMBDA])
+
+        for other in ("lambda:", "s3:", "cloudformation:", "iam:CreateRole"):
+            self.assertNotIn(other, self.texts[AMPLIFY])
+
+    def test_a_role_trusts_the_apps_of_its_organization_alone(self):
+        for text in self.texts.values():
+            self.assertIn('"${Host}:sub": "org:${Organization}:project:*"', text)
+            self.assertIn(
+                '"aws:RequestTag/action-platform:prefix": "ap-${Organization}-*"', text
+            )
+            self.assertNotIn(":platform:", text)
 
     def test_the_oidc_provider_outlives_the_stack(self):
-        provider = self.text.split("  Provider:\n", 1)[1].split("\n\n", 1)[0]
+        for text in self.texts.values():
+            provider = text.split("  Provider:\n", 1)[1].split("\n\n", 1)[0]
 
-        self.assertIn("DeletionPolicy: Retain", provider)
-        self.assertIn("UpdateReplacePolicy: Retain", provider)
+            self.assertIn("DeletionPolicy: Retain", provider)
+            self.assertIn("UpdateReplacePolicy: Retain", provider)
 
     def test_amplify_apps_and_branches_are_scoped_by_the_prefix_tag(self):
+        text = self.texts[AMPLIFY]
+
         for sid in (
             "AmplifyCreateAppWithItsOwnPrefix",
             "AmplifyCreateBranchWithItsOwnPrefix",
             "AmplifyOwnAppsAndBranches",
             "AmplifyDeploymentsAndJobs",
+            "ReadinessSimulatesItself",
         ):
-            self.assertIn(f"Sid: {sid}", self.text)
+            self.assertIn(f"Sid: {sid}", text)
 
         self.assertIn(
             'aws:ResourceTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"',
-            self.text,
+            text,
         )
 
 
-class TrustedTest(unittest.TestCase):
-    def test_it_reads_both_parameters_and_drops_the_one_connecting(self):
-        found = {"Organization": "acme", "Organizations": "beta,new"}
-
-        self.assertEqual(cli.trusted(found, "new"), ["acme", "beta"])
-
-    def test_no_stack_trusts_nobody_else(self):
-        self.assertEqual(cli.trusted(None, "acme"), [])
-
-
-class StackForTest(unittest.TestCase):
+class GrantForTest(unittest.TestCase):
     URL = "https://platform.example.com"
 
-    def stack_for(self, issuer: str | None, named: str = "", key: str = ""):
-        stack = {
-            "Parameters": [
-                {"ParameterKey": "IssuerUrl", "ParameterValue": issuer},
-                {"ParameterKey": "Installation", "ParameterValue": key},
-            ]
-        }
-        answer = (
-            {"return_value": {"Stacks": [stack]}}
-            if issuer
-            else {"side_effect": DeployError("Stack with id x does not exist")}
+    def test_the_stack_names_platform_organization_and_service(self):
+        grant = cli.grant_for(f"{self.URL}/", "acme", "amplify")
+
+        self.assertEqual(
+            grant.stack, f"action-platform-{key_of(self.URL)}-acme-amplify-deploy"
         )
 
-        with mock.patch.object(cli.shell, "aws", **answer):
-            return cli.stack_for(f"{self.URL}/", "us-east-1", named)
+    def test_another_service_or_a_bad_organization_is_refused(self):
+        for organization, service in (("acme", "ssm"), ("Acme/x", "lambda")):
+            with self.assertRaises(DeployError):
+                cli.grant_for(self.URL, organization, service)
 
-    def test_the_platforms_own_old_stack_keeps_its_name(self):
-        self.assertEqual(self.stack_for(self.URL), ("action-platform-connect", ""))
 
-    def test_another_platforms_stack_or_none_gives_a_stack_of_its_own(self):
-        key = key_of(self.URL)
+class ProviderOfTest(unittest.TestCase):
+    def test_the_provider_another_stack_made_is_reused(self):
+        arn = "arn:aws:iam::123456789012:oidc-provider/platform.example.com"
+        listed = {"OpenIDConnectProviderList": [{"Arn": arn}]}
 
-        for issuer in ("https://other.example.com", None):
-            with self.subTest(issuer):
-                self.assertEqual(
-                    self.stack_for(issuer), (f"action-platform-connect-{key}", key)
-                )
-
-    def test_a_named_stack_of_another_platform_is_refused(self):
-        with self.assertRaisesRegex(DeployError, "belongs to https://other"):
-            self.stack_for("https://other.example.com", "mine")
-
-    def test_a_named_stack_of_this_platform_keeps_its_key(self):
-        self.assertEqual(self.stack_for(self.URL, "mine", "abc"), ("mine", "abc"))
-
-    def test_a_refused_read_is_not_a_missing_stack(self):
-        with (
-            mock.patch.object(cli.shell, "aws", side_effect=DeployError("denied")),
-            self.assertRaisesRegex(DeployError, "denied"),
-        ):
-            cli.stack_for(self.URL, "us-east-1")
+        with mock.patch.object(cli.shell, "aws", return_value=listed):
+            self.assertEqual(cli.provider_of("https://platform.example.com/"), arn)
+            self.assertEqual(cli.provider_of("https://other.example.com"), "")
 
 
 class Tagless(yaml.SafeLoader):
@@ -122,10 +110,16 @@ Tagless.add_multi_constructor(
 
 class ConnectTaggingTest(unittest.TestCase):
     def setUp(self):
-        template = yaml.load(TEMPLATE.read_text(), Loader=Tagless)
-        role = template["Resources"]["DeployRole"]["Properties"]
+        template, amplify = (
+            yaml.load(template_of(service).read_text(), Loader=Tagless)
+            for service in (LAMBDA, AMPLIFY)
+        )
         self.statements = {
-            s["Sid"]: s for s in role["Policies"][0]["PolicyDocument"]["Statement"]
+            s["Sid"]: s
+            for found in (amplify, template)
+            for s in found["Resources"]["DeployRole"]["Properties"]["Policies"][0][
+                "PolicyDocument"
+            ]["Statement"]
         }
         self.version = template["Outputs"]["TemplateVersion"]["Value"]
         self.resources = template["Resources"]
@@ -224,7 +218,7 @@ class ConnectTaggingTest(unittest.TestCase):
         self.assertNotIn("acm:DeleteCertificate", self.actions("DomainCertificates"))
 
     def test_the_template_version_says_the_policy_changed(self):
-        self.assertEqual(self.version, "12")
+        self.assertEqual(self.version, "13")
 
     def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
         for name in ("DeployRole", "Provider"):
@@ -301,7 +295,9 @@ def legacy(organization: str, project: str, app: str) -> Prefix:
 
 class PrefixCollisionTest(unittest.TestCase):
     def setUp(self):
-        self.patterns = name_patterns(yaml.load(TEMPLATE.read_text(), Loader=Tagless))
+        self.patterns = name_patterns(
+            yaml.load(template_of(LAMBDA).read_text(), Loader=Tagless)
+        )
 
     def reaches(self, session: Prefix, arn: str) -> bool:
         return any(allows(p, session.value, arn) for p in self.patterns)

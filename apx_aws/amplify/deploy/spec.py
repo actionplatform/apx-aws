@@ -12,6 +12,7 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.shared.account.account import Connected, connected_account
 from apx_aws.shared.naming.env import ref_in, repository_in
+from apx_aws.shared.naming.grants import AMPLIFY
 from apx_aws.shared.naming.labels import PREFIX_TAG, Labels
 from apx_aws.shared.naming.naming import AppRef, Limit, scoped
 from apx_aws.shared.runtime.files import Disk, Files
@@ -129,4 +130,4 @@ def _connected(ctx: Context, options: Options) -> Connected | None:
         "",
     )
 
-    return connected_account(ctx, role, options.app) if role else None
+    return connected_account(ctx, role, options.app, AMPLIFY) if role else None

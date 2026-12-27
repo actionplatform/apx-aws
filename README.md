@@ -1,12 +1,13 @@
 # apx-aws
 
-AWS for Action Platform. One package, four plugins:
+AWS for Action Platform. One package, five plugins:
 
 | Plugin | Provides | Entry point |
 |--------|----------|-------------|
 | `aws-lambda` | the `aws/lambda` deploy target (SAM) | `apx_aws.lambda_:AwsLambdaPlugin` |
 | `aws-amplify` | the `aws/amplify` deploy target (Amplify Hosting, one branch per scope) | `apx_aws.amplify:AwsAmplifyPlugin` |
 | `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under the platform's own path) | `apx_aws.ssm:SsmBackend` |
+| `aws-secrets-manager` | the `aws-secrets-manager` secrets backend (AWS Secrets Manager, under the platform's own path) | `apx_aws.secrets_manager:SecretsManagerBackend` |
 | `aws-rds` | the `aws-rds` database provider (one Amazon RDS for PostgreSQL instance per app and scope) | `apx_aws.rds:RdsProvider` |
 
 ## Install
@@ -15,6 +16,7 @@ AWS for Action Platform. One package, four plugins:
 action-platform plugin install aws-lambda
 action-platform plugin install aws-amplify
 action-platform plugin install aws-ssm
+action-platform plugin install aws-secrets-manager
 action-platform plugin install aws-rds
 ```
 
@@ -24,41 +26,62 @@ Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and 
 
 Each plugin connects through a CloudFormation stack that you deploy once from AWS CloudShell. The platform authenticates with OIDC, so no access keys are stored. The plugin shows the command to paste, and the connection takes the account ID the command prints.
 
-| Stack | Template | Role | Used by |
-|-------|----------|------|---------|
-| `action-platform-connect-<key>` | `apx_aws/shared/connect/deploy.yaml` | `ActionPlatformDeploy-<key>` | `aws/lambda` and `aws/amplify` |
-| `action-platform-secrets-<key>` | `apx_aws/ssm/connect.yaml` | `ActionPlatformSecrets-<key>` | `aws-ssm` |
-| `action-platform-databases-<key>` | `apx_aws/rds/connect.yaml` | `ActionPlatformDatabases-<key>` | `aws-rds` |
+### Permissions: platform, organization, service, type
 
-`<key>` is the first 12 hexadecimal characters of the SHA-256 of the platform's host (`printf %s platform.example.com | sha256sum | cut -c1-12`). The command computes it, so nobody types it.
+Every permission belongs to one platform, one organization, one service and one type. Each has its own stack, role and policy.
 
-The stacks deploy to `us-east-1` and trust the organizations already listed on the stack. An OIDC provider that another stack created for the same issuer is reused, since AWS allows one per URL. The command stops at the first step that fails.
+| Service and type | Template | Trusts the token | Reaches |
+|------------------|----------|------------------|---------|
+| `lambda-deploy` | `apx_aws/lambda_/connect.yaml` | `org:<org>:project:*` | stacks, functions, logs and execution roles named `ap-<org>--<app>-` |
+| `amplify-deploy` | `apx_aws/amplify/connect.yaml` | `org:<org>:project:*` | Amplify apps tagged with the app's prefix |
+| `ssm-secrets` | `apx_aws/ssm/connect.yaml` | `org:<org>:platform:secrets` | `/ap-<key>/<org>/ssm/*` |
+| `secretsmanager-secrets` | `apx_aws/secrets_manager/connect.yaml` | `org:<org>:platform:secrets` | `ap-<key>/<org>/secretsmanager/*` |
+| `rds-database` | `apx_aws/rds/connect.yaml` | `org:<org>:platform:databases` | instances named `ap-<key>-<org hash>-*` |
 
-### Several platforms and organizations in one account
+| Name | Form |
+|------|------|
+| stack | `action-platform-<key>-<org>-<service>-<type>` |
+| role | `ap-<key>-<org>-<service>-<type>` under `/action-platform/<key>/<org>/<service>/` |
+| Lambda boundary | `ap-<key>-<org>-lambda-boundary` under the same path |
 
-- **Several organizations of one platform** share its stack: run the command once from each organization, and it keeps the ones the stack already trusts.
-- **Several platforms** each get their own stack, role, boundary (`ActionPlatformAppBoundary-<key>`) and OIDC provider. The command never updates a stack whose `IssuerUrl` is another platform's.
-- **A stack made before the names had a key** (`action-platform-connect`, `action-platform-secrets`) stays with the platform in its `IssuerUrl`: that platform's command updates it in place and keeps its names.
+`<key>` is the first 12 hexadecimal characters of the SHA-256 of the platform's host. `<org hash>` is the first 8 of the organization slug's. IAM allows 64 characters for a role name, so an organization slug over 25 characters appears there as its first 18, a hyphen and 6 characters of its hash. The command computes all of them.
 
-The connection takes the account ID in every case. The plugin assumes the role without a key first and, when AWS refuses it, the one with the platform's key.
+The connection takes only the account ID: the plugin derives the role from the token the platform signs.
 
-Secrets live at `/action-platform-<key>/<app>/<scope>/<NAME>`, and the role of a platform reaches only that path. A stack made before keeps `/action-platform/<app>/<scope>/<NAME>` and its role reaches `/action-platform/*`, which does not include the paths with a key. Deleting such a stack and connecting again gives the platform the new path: set its secrets again.
+The stacks deploy to `us-east-1`. An OIDC provider that another stack created for the same issuer is reused, since AWS allows one per URL. The command stops at the first step that fails.
 
-The names of the resources a deploy creates come from the organization and app slugs (`ap-<org>--<app>--<scope>`), not from the platform. Two platforms must not deploy an app with the same organization and app slugs to the same account and region.
+### What AWS does not separate
 
-Without a deploy role, the plugins fall back to the AWS CLI credential chain (SSO, profile, instance role).
+- `lambda-deploy` and `amplify-deploy` trust the same tokens, since AWS cannot condition on the service a deploy is for; their policies differ.
+- `ssm-secrets` and `secretsmanager-secrets` trust the same token, for the same reason.
+- `ssm:DescribeParameters` and `secretsmanager:ListSecrets` show the names and metadata of every value in the account.
+- The deploy role's `apigateway:*`, ACM reads and requests, the shared `aws-sam-cli-managed-default` bucket, and Amplify branches, deployments and jobs are not limited to one organization.
+- Resource names of a deploy come from the organization and app slugs, not from the platform. Two platforms must not deploy an app with the same slugs to the same account and region.
 
-Running the connect command again updates the stack in place and keeps its organizations and OIDC provider. A connection made before a release that widens the deploy role (1.7.0 adds ECR for image functions) needs that rerun: readiness fails on `aws.permissions`, names the denied actions and says to rerun `action-platform aws-lambda connect` in AWS CloudShell.
+### Connections made before
 
-### Update an existing secrets stack
+A stack made before (`action-platform-connect`, `action-platform-secrets`, `action-platform-databases`, with or without `-<key>`) is never updated or removed by the new command. The plugin asks for the organization's own role first and, when AWS refuses it, the older one. Until **Connect AWS** runs again everything works as it did.
 
-The secrets role trusts only the subject `org:<slug>:platform:secrets` of each organization on the stack. A stack whose `TemplateVersion` output is below `4` still trusts every subject of those organizations.
+Run **Connect AWS** again for each connection, once per organization: AWS Lambda, AWS Amplify (its own stack now, even for the same account), AWS SSM Parameter Store and Amazon RDS.
 
-Update in this order:
+- **Secrets in Parameter Store** are not moved. A value written before is read from its old path with the older role until it is written again. Keep the old secrets stack until every secret has been written again.
+- **Databases** are not renamed. The new role reaches an existing instance through its `action-platform:organization` tag.
+- Before deleting an old stack, check that the OIDC provider is not one of its resources that CloudFormation would delete: the new roles trust it.
 
-1. Upgrade the platform to a version that signs the secrets backend's tokens with that subject (actionplatform/action-platform#2920) and serves this template. A stack updated before that refuses the platform.
-2. Open the AWS SSM Parameter Store connection under Secrets, copy its command and run it again in AWS CloudShell. The stack updates in place and keeps its organizations and OIDC provider.
-3. Check that the `TemplateVersion` output of the `action-platform-secrets` stack is `4` or higher.
+Without a deploy role, the deploy targets fall back to the AWS CLI credential chain (SSO, profile, instance role). From the terminal, `action-platform aws-lambda connect <url> <org> --service lambda|amplify` deploys a target's stack.
+
+### Secrets on aws-secrets-manager
+
+Each value is one secret named `ap-<key>/<org>/secretsmanager/<app>/<scope>/<NAME>`, up to 64 KB, encrypted with the account's `aws/secretsmanager` key. The connection takes the account ID; `region` defaults to `us-east-1`. AWS bills each secret per month.
+
+Deleting a value schedules the secret for deletion with a 30 day recovery window. Writing the same name within the window restores the secret and writes the new value; the previous version stays in AWS as `AWSPREVIOUS`. The connection test creates one secret under `_check/` and deletes it at once.
+
+The `secretsmanager-secrets` role reaches only `ap-<key>/<org>/secretsmanager/*`:
+
+| Action | Limit |
+|--------|-------|
+| `secretsmanager:CreateSecret`, `GetSecretValue`, `PutSecretValue`, `DescribeSecret`, `DeleteSecret`, `RestoreSecret`, `TagResource` | the path above; deleting without a recovery window only under `_check/` |
+| `secretsmanager:ListSecrets` | names and metadata of every secret, since AWS does not scope this action |
 
 ### Image functions
 
@@ -98,7 +121,7 @@ A pending domain is bound again by the redeploys the platform queues. A hostname
 
 ## Databases on aws-rds
 
-Each app and scope gets its own Amazon RDS for PostgreSQL instance, named `ap-<key>-<app>-<scope>-<hash>`. The provider needs a platform that hands it an identity token for the subject `org:<slug>:platform:databases`.
+Each app and scope gets its own Amazon RDS for PostgreSQL instance, named `ap-<key>-<org hash>-<app>-<scope>-<hash>`. The provider needs a platform that hands it an identity token for the subject `org:<slug>:platform:databases`.
 
 The connection asks for `account` alone, the account ID the connect command prints. Each database is asked for the rest when it is created, all of it optional:
 
@@ -126,7 +149,7 @@ The provider never creates or changes a security group, a subnet or a route, and
 
 ### IAM
 
-The `ActionPlatformDatabases-<key>` role reaches only instances and snapshots named `ap-<key>-*`:
+The `rds-database` role writes only instances and snapshots named `ap-<key>-<org hash>-*`, and reaches an instance made before when its `action-platform:organization` tag names the organization:
 
 | Action | Limit |
 |--------|-------|
@@ -140,16 +163,17 @@ The `ActionPlatformDatabases-<key>` role reaches only instances and snapshots na
 
 ```
 apx_aws/
-  shared/    account/ (connect, sessions, STS), naming/ (names, labels, ARNs), runtime/ (shell, files, health)
+  shared/    account/ (connect, sessions, STS), secrets/ (assumed role, layout, check), naming/ (names, labels, ARNs), runtime/ (shell, files, health)
   lambda_/   deploy/ (target, SAM build), checks/, observe/, tools/ (CLI and MCP), overlays
   amplify/   deploy/ (target, buildspec, hosting), checks/
   ssm/       aws-ssm backend, store, paths, connect stack
+  secrets_manager/ aws-secrets-manager backend, store, connect stack
   rds/       aws-rds provider, instances, naming, check, connect stack
 ```
 
 `import-linter` enforces two rules (see `[tool.importlinter]` in `pyproject.toml`):
 
-- The services `lambda_`, `amplify`, `ssm` and `rds` are independent: none imports another.
+- The services `lambda_`, `amplify`, `ssm`, `secrets_manager` and `rds` are independent: none imports another.
 - `shared` knows no service: it imports none of them.
 
 ## Runtime token on aws/lambda
