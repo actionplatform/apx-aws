@@ -55,8 +55,8 @@ Running the connect command again updates the stack in place and keeps its organ
 
 | Connection | `TemplateVersion` | Needed for | Works without it |
 |------------|-------------------|------------|------------------|
-| Amazon RDS | `2` | public databases, and private ones without `security_groups` of their own | databases that exist, and new private ones with `security_groups` |
-| AWS Lambda | `13` | functions that join the VPC of a private database | every deploy that joins no VPC |
+| Amazon RDS | `2` | new public databases, and new private ones without `security_groups` given | databases that exist, and new private ones with `security_groups` |
+| AWS Lambda | `13` | a function that joins the VPC of a private database created from 1.15.0 on | every other deploy, one of an app with an older private database included |
 
 A connection made before a release that widens the deploy role (1.7.0 adds ECR for image functions) needs that rerun: readiness fails on `aws.permissions`, names the denied actions and says to rerun `action-platform aws-lambda connect` in AWS CloudShell.
 
@@ -146,24 +146,32 @@ Deleting a database turns deletion protection off, takes the final snapshot `<in
 |---|---|---|
 | Address | public, in the default VPC of the region, which must exist | only inside its VPC: the one of `subnet_group`, else the default VPC |
 | Security group | one of its own: TCP 5432 from the app's fixed addresses, or **from any address** (`0.0.0.0/0` and `::/0`) when the app has none | the `security_groups` given, else one of its own that lets its members in on TCP 5432 |
-| Reached from | anywhere the group allows | an `aws/lambda` app, whose functions the deploy puts in the VPC |
+| Reached from | anywhere the group allows | an `aws/lambda` app: the deploy puts its functions in the VPC of a database created from 1.15.0 on |
 
-Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS.
+Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. The addresses are read once, when the database is created: a change of the app's addresses afterwards does not change the group.
 
 The group of a database is named after its instance and tagged like it. The provider never changes a security group or a rule it did not create, and creates no subnet, route or NAT gateway. When something still uses the group while the database is deleted, the database goes, the group stays and the platform says so: delete the database again once nothing uses it. A Lambda function keeps using the group until neither it nor any of its published versions is in the VPC, and AWS then takes up to 20 minutes to let go.
 
 ### Functions in the VPC of a private database
 
-A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. A later deploy without the network writes nothing, and the functions leave the VPC.
+A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. The platform hands the network only for databases created from 1.15.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any.
 
-- A function in a VPC has no outbound internet unless its subnets route through a NAT gateway, which the platform does not create.
-- The functions take the subnets and the security groups of the instance. With `security_groups` of your own, one of them must let its own members in on TCP 5432, as the VPC's default group does.
+- A function in a VPC has no outbound internet unless its subnets route through a NAT gateway, which the platform does not create. The deploy logs a warning.
+- The functions take the subnets of the instance, 16 at most and spread over their zones, without the ones in `use1-az3`, which AWS says not to use with Lambda, and its security groups, 5 at most. With `security_groups` of your own, one of them must let its own members in on TCP 5432, as the VPC's default group does.
 - SAM gives the role it creates the `AWSLambdaVPCAccessExecutionRole` policy, and the deploy adds it to a role the template creates and the function names with `!GetAtt`. A role from outside the template needs it beforehand.
-- Functions of a nested application do not join.
+- A function with `AutoPublishAlias` also gets the variable `AP_NETWORK`, a digest of the network, so that joining, changing or leaving it publishes the version the alias serves.
+- A later deploy without the network takes the functions out of the VPC. Their role keeps the policy, because Lambda deletes its network interfaces with that role after the function left. The stack output `ActionPlatformVpcFunctions` names the functions that are or were in a VPC.
+- Rolling the `live` alias back to a version from before the join runs that version outside the VPC, where it does not reach the database.
+- Functions of a nested application do not join. A Lambda@Edge function cannot be in a VPC and is not recognized: keep it in a stack of its own.
 
 ### TLS and the certificate
 
-`DATABASE_URL` carries `sslmode=require`: the connection is encrypted and the server's certificate is not verified by libpq, psycopg, asyncpg, pgx, postgres.js and Prisma's own engine, which connect as they are. Node's `pg` does verify it with `sslmode=require`, and so does what connects through `pg`: give it the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html), or set `ssl: { rejectUnauthorized: false }`.
+`DATABASE_URL` carries `sslmode=require`: the connection is encrypted and the server's certificate is not verified by libpq, psycopg, asyncpg, pgx, postgres.js and Prisma's own engine, which connect as they are.
+
+Node's `pg` verifies the certificate with `sslmode=require`, and so does what connects through `pg`. An `ssl` object next to a `connectionString` that carries `sslmode` is dropped, so use one of these:
+
+- Verify it, with the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) in the app: add `sslrootcert=<path to the bundle>` to the URL, start Node with `NODE_EXTRA_CA_CERTS=<path to the bundle>`, or remove `sslmode` from the URL and pass `ssl: { ca }`.
+- Encrypt without verifying, as libpq does: `uselibpqcompat=true&sslmode=require` in the URL.
 
 ### IAM
 
