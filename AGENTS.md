@@ -4,7 +4,7 @@ Rules an AI agent (or a new contributor) follows in this repository.
 
 ## What this is
 
-`apx-aws`, an Action Platform plugin package: the `aws/lambda` and `aws/amplify` deploy targets and the `aws-ssm` secrets backend, one package with three plugins. `apx_aws.shared` knows no service and the services do not know each other (`import-linter` enforces it).
+`apx-aws`, an Action Platform plugin package: the `aws/lambda` and `aws/amplify` deploy targets, the `aws-ssm` secrets backend and the `aws-rds` database provider, one package with four plugins. `apx_aws.shared` knows no service and the services do not know each other (`import-linter` enforces it).
 
 ## Commits
 

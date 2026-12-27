@@ -66,13 +66,18 @@ def stack_command(template: str, file: str, stack: str) -> str:
     return f"( {' ; '.join(steps)} )"
 
 
-def connect_command() -> str:
-    """The deploy targets' connect stack, from this release's template on GitHub."""
+def released(template: str) -> str:
+    """Where this release's `template`, a path under the package, is on GitHub."""
     try:
         ref = f"v{version('apx-aws')}"
     except PackageNotFoundError:
         ref = "master"
 
+    return f"{SOURCE}/{ref}/apx_aws/{template}"
+
+
+def connect_command() -> str:
+    """The deploy targets' connect stack, from this release's template on GitHub."""
     return stack_command(
-        f"{SOURCE}/{ref}/apx_aws/shared/connect/deploy.yaml", "ap-connect.yaml", STACK
+        released("shared/connect/deploy.yaml"), "ap-connect.yaml", STACK
     )

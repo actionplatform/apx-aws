@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from apx_aws.rds import RdsProvider
 from apx_aws.shared.account.connect import connect_command
 from apx_aws.shared.naming.installation import key_of
 from apx_aws.ssm import SsmBackend
@@ -18,6 +19,7 @@ KEY = key_of(OURS)
 COMMANDS = {
     "action-platform-connect": connect_command(),
     "action-platform-secrets": SsmBackend.options[0].action_copy,
+    "action-platform-databases": RdsProvider.options[0].action_copy,
 }
 
 
@@ -140,15 +142,18 @@ class ConnectCommandTest(unittest.TestCase):
                 self.assertEqual(found["Organization"], "beta")
                 self.assertEqual(found["Organizations"], "acme,gamma")
 
-    def test_the_two_connect_stacks_share_the_provider_of_the_platform(self):
+    def test_the_connect_stacks_share_the_provider_of_the_platform(self):
         self.given({})
 
         for command in [*COMMANDS.values(), *COMMANDS.values()]:
             stacks = self.connected(command)
 
-        first, second = stacks.values()
+        first, *others = stacks.values()
         self.assertEqual(first["provider"], provider(OURS))
-        self.assertEqual(second["parameters"]["OidcProviderArn"], provider(OURS))
+
+        for other in others:
+            self.assertEqual(other["parameters"]["OidcProviderArn"], provider(OURS))
+
         self.assertEqual(self.state()["providers"], [provider(OURS)])
 
     def test_its_own_provider_given_back_as_a_parameter_is_dropped(self):
