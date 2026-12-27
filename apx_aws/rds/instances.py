@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -13,9 +14,14 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from apx_aws.rds.naming import tags_of
 from apx_aws.rds.settings import RdsSettings
+from apx_aws.rds.state import groups_of
 
 NOT_FOUND = {"DBInstanceNotFound", "DBInstanceNotFoundFault"}
 EXISTS = {"DBInstanceAlreadyExists", "DBInstanceAlreadyExistsFault"}
+DENIED = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation"}
+RECONNECT = (
+    "press Connect AWS again on the connection, which updates what its role may do"
+)
 STORAGE_GB = 20
 ATTEMPTS = 24
 INTERVAL = 5
@@ -32,8 +38,17 @@ def failure(action: str, name: str, error: Exception) -> DatabaseProviderError:
     response = getattr(error, "response", None) or {}
     message = (response.get("Error") or {}).get("Message") or ""
     code = code_of(error) or type(error).__name__
+    text = f"{action} {name}: {code} {message}".strip()
 
-    return DatabaseProviderError(f"{action} {name}: {code} {message}".strip())
+    return DatabaseProviderError(f"{text}: {RECONNECT}" if code in DENIED else text)
+
+
+@dataclass(frozen=True)
+class Move:
+    """The security groups an instance is moved to before it is deleted, none when it already left its own, and the ones it gets back when it is not."""
+
+    away: tuple[str, ...]
+    back: tuple[str, ...]
 
 
 class Instances:
@@ -79,7 +94,7 @@ class Instances:
                 StorageType="gp3",
                 StorageEncrypted=True,
                 DeletionProtection=True,
-                PubliclyAccessible=False,
+                PubliclyAccessible=spec.access == "public",
                 CopyTagsToSnapshot=True,
                 Tags=[{"Key": k, "Value": v} for k, v in tags_of(spec, name).items()],
                 **placement,
@@ -92,16 +107,18 @@ class Instances:
 
         return answer["DBInstance"]
 
-    def delete(self, name: str, protected: bool) -> str:
-        """Delete the instance after a final snapshot and answer the snapshot's name; an instance RDS keeps is protected again."""
+    def delete(self, name: str, protected: bool, move: Move | None = None) -> str:
+        """Delete the instance after a final snapshot and answer the snapshot's name; an instance RDS keeps is protected again, in the groups it had."""
+        away = move.away if move else ()
+
         try:
-            if protected:
-                self._protect(name, False)
-                self._wait_unprotected(name)
+            if protected or away:
+                self._protect(name, False, away)
+                self._wait_unprotected(name, away)
 
             return self._delete(name)
         except DatabaseProviderError:
-            self._protect_again(name)
+            self._protect_again(name, move.back if move else ())
             raise
 
     def _delete(self, name: str) -> str:
@@ -118,27 +135,37 @@ class Instances:
 
         return snapshot
 
-    def _protect(self, name: str, on: bool) -> None:
+    def _protect(self, name: str, on: bool, groups: tuple[str, ...]) -> None:
+        moved = {"VpcSecurityGroupIds": list(groups)} if groups else {}
+
         try:
             self.rds.modify_db_instance(
-                DBInstanceIdentifier=name, DeletionProtection=on, ApplyImmediately=True
+                DBInstanceIdentifier=name,
+                DeletionProtection=on,
+                ApplyImmediately=True,
+                **moved,
             )
         except (BotoCoreError, ClientError) as e:
             raise failure("ModifyDBInstance", name, e) from e
 
-    def _protect_again(self, name: str) -> None:
+    def _protect_again(self, name: str, groups: tuple[str, ...]) -> None:
         try:
-            self._protect(name, True)
+            self._protect(name, True, groups)
         except DatabaseProviderError as e:
-            log.warning("%s may be left without deletion protection: %s", name, e)
+            log.warning(
+                "%s may be left without deletion protection or its security groups: %s",
+                name,
+                e,
+            )
 
-    def _wait_unprotected(self, name: str) -> None:
+    def _wait_unprotected(self, name: str, groups: tuple[str, ...]) -> None:
         for _ in range(ATTEMPTS):
             found = self.find(name) or {}
 
             if (
                 not found.get("DeletionProtection")
                 and found.get("DBInstanceStatus") == "available"
+                and (not groups or set(groups_of(found)) == set(groups))
             ):
                 return
 
