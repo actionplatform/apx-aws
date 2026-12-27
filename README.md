@@ -100,13 +100,16 @@ A pending domain is bound again by the redeploys the platform queues. A hostname
 
 Each app and scope gets its own Amazon RDS for PostgreSQL instance, named `ap-<key>-<app>-<scope>-<hash>`. The provider needs a platform that hands it an identity token for the subject `org:<slug>:platform:databases`.
 
+The connection asks for `account` alone, the account ID the connect command prints. Each database is asked for the rest when it is created, all of it optional:
+
 | Option | Default | Effect |
 |--------|---------|--------|
-| `account` | required | The account ID the connect command prints. |
-| `region` | `us-east-1` | Where the instances are. Changing it hides the ones created in the other region. |
-| `subnet_group` | the default VPC | An existing DB subnet group, in the VPC the apps run in. |
+| `region` | `us-east-1` | Where the instance is created. |
+| `instance_class` | `db.t4g.micro` | The size of the instance. |
+| `subnet_group` | the default VPC | An existing DB subnet group, in the VPC the app runs in. |
 | `security_groups` | the VPC's default group | Existing security group ids, comma separated. |
-| `instance_class` | `db.t4g.micro` | The size of new instances. |
+
+A connection made before 1.15.0 may still hold these values. They are used where a database has none of its own.
 
 What an instance is created with: 20 GB of encrypted `gp3` storage, deletion protection, no public address, and RDS's default backups (one day). The database user is the instance's master user. PostgreSQL 15 or later is required, because RDS then refuses connections without TLS by default; `DATABASE_URL` carries `sslmode=require`.
 

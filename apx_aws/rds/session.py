@@ -43,7 +43,7 @@ class AssumedRole:
         self.make = make
         self._token = ""
         self._credentials: dict[str, str] = {}
-        self._clients: dict[str, Any] = {}
+        self._clients: dict[tuple[str, str], Any] = {}
 
     @property
     def token(self) -> str:
@@ -78,13 +78,16 @@ class AssumedRole:
 
         return self._credentials
 
-    def client(self, service: str) -> Any:
-        if service not in self._clients:
-            self._clients[service] = self.make(
-                service, region_name=self.settings.region, **self.credentials
+    def client(self, service: str, region: str = "") -> Any:
+        """A client of `service` in `region`, the connection's own when none is named."""
+        place = (service, region or self.settings.region)
+
+        if place not in self._clients:
+            self._clients[place] = self.make(
+                service, region_name=place[1], **self.credentials
             )
 
-        return self._clients[service]
+        return self._clients[place]
 
     def _assume(self) -> dict[str, str]:
         role = self.arn
