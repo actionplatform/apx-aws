@@ -14,6 +14,7 @@ from action_platform.core.exception import DeployError
 from apx_aws.lambda_ import AwsLambdaPlugin
 from apx_aws.lambda_.deploy.spec import PARAMETERS
 from apx_aws.lambda_.deploy.target import LambdaTarget
+from apx_aws.shared.naming.installation import key_of
 from apx_aws.shared.runtime import shell
 
 
@@ -28,6 +29,8 @@ def token(prefix: str) -> str:
     return f"e30.{encoded}.sig"
 
 
+REFUSED = "sts assume-role-with-web-identity failed: An error occurred (AccessDenied) when calling the AssumeRoleWithWebIdentity operation: Not authorized to perform sts:AssumeRoleWithWebIdentity"
+
 SAMCONFIG = """version = 0.1
 [default.deploy.parameters]
 stack_name = "shop-dev"
@@ -38,6 +41,10 @@ region = "us-east-1"
 """
 
 
+ISSUER = "https://platform.example.com"
+KEY = key_of(ISSUER)
+
+
 def sample_token(sub="org:acme:project:check:app:connection"):
     import base64
 
@@ -46,6 +53,7 @@ def sample_token(sub="org:acme:project:check:app:connection"):
 
     payload = {
         "sub": sub,
+        "iss": ISSUER,
         "https://aws.amazon.com/tags": {
             "principal_tags": {"action-platform:prefix": ["ap-acme-check-connection"]}
         },
@@ -207,6 +215,34 @@ class ConnectedAccountTest(unittest.TestCase):
             " action-platform:project=shop action-platform:app=orders"
             " action-platform:prefix=ap-acme--orders-",
         )
+
+    def test_a_refused_role_gives_way_to_the_installations_own_and_its_boundary(self):
+        ctx = self.ctx()
+        ctx.env["AP_AWS_LAMBDA_ROLE_ARN"] = "123456789012"
+        own = f"{self.ROLE}-{KEY}"
+
+        def run(args, cwd=None, env=None):
+            if self.ROLE in args and "assume-role-with-web-identity" in args:
+                raise DeployError(REFUSED)
+
+            return self.run_fake(args, cwd, env)
+
+        body = json.dumps({"iss": ISSUER}).encode()
+        encoded = base64.urlsafe_b64encode(body).decode().rstrip("=")
+        ctx.identity = lambda aud: f"e30.{encoded}.sig"
+
+        with mock.patch.multiple(
+            shell, run=run, require=lambda t, h: [f"/usr/bin/{t}"]
+        ):
+            LambdaTarget().deploy(ctx)
+            checks = {c.id: c for c in LambdaTarget().readiness(ctx)}
+
+        deploy = next(c for c in self.calls if c[:2] == ["sam", "deploy"])
+        self.assertIn(
+            f"PermissionsBoundaryArn={self.BOUNDARY}-{KEY} ",
+            deploy[deploy.index("--parameter-overrides") + 1],
+        )
+        self.assertIn(own, checks["aws.permissions"].detail)
 
     def test_the_stack_is_named_after_the_scope(self):
         ctx = self.ctx()
@@ -662,6 +698,37 @@ class CheckConnectionTest(unittest.TestCase):
         self.assertEqual(got.status, "unauthorized")
         self.assertIn("AccessDenied", got.detail)
         self.assertEqual(got.facts["prefix"], "ap-acme-check-connection")
+
+    def test_the_installations_own_role_answers_for_the_account(self):
+        role = "arn:aws:iam::123456789012:role/action-platform/ActionPlatformDeploy"
+
+        def run(args, cwd=None, env=None):
+            if role in args:
+                raise DeployError(REFUSED)
+
+            return json.dumps(
+                {
+                    "Credentials": {
+                        "AccessKeyId": "AKIA",
+                        "SecretAccessKey": "s",
+                        "SessionToken": "t",
+                    }
+                }
+            )
+
+        got = self.check("123456789012", run)
+
+        self.assertEqual(got.status, "connected")
+        self.assertEqual(got.facts["role"], f"{role}-{KEY}")
+
+    def test_two_refusals_name_both_roles(self):
+        def run(args, cwd=None, env=None):
+            raise DeployError(REFUSED)
+
+        got = self.check("123456789012", run)
+
+        self.assertEqual(got.status, "unauthorized")
+        self.assertIn(f"ActionPlatformDeploy-{KEY} trusts it", got.detail)
 
     def test_any_other_failure_is_an_error(self):
         def run(args, cwd=None, env=None):

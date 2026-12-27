@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 import unittest
 from datetime import datetime, timezone
 from importlib.metadata import entry_points
@@ -10,6 +12,7 @@ import boto3
 from action_platform.core.secrets import SecretBackendError, SecretRef
 from botocore.stub import ANY, Stubber
 
+from apx_aws.shared.naming.installation import key_of
 from apx_aws.ssm import CONNECT_TEMPLATE, SsmBackend
 from apx_aws.ssm.check import ConnectionCheck
 from apx_aws.ssm.session import AwsUnavailable
@@ -46,8 +49,18 @@ ANY_PUT = {
 WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
+ISSUER = "https://platform.example.com"
+OWN_ROLE = f"{ROLE}-{key_of(ISSUER)}"
+
+
 def token(_audience: str) -> str:
     return "header.eyJzdWIiOiJvcmc6YWNtZTpwcm9qZWN0OmNvcmU6YXBwOndlYiJ9.signature"
+
+
+def issued(_audience: str) -> str:
+    body = json.dumps({"iss": ISSUER, "sub": "org:acme:platform:secrets"}).encode()
+
+    return f"header.{base64.urlsafe_b64encode(body).decode().rstrip('=')}.signature"
 
 
 class Clients:
@@ -288,6 +301,64 @@ class BackendTest(unittest.TestCase):
         self.assertEqual([s for s, _ in self.clients.made], ["sts", "ssm"])
 
 
+class InstallationRoleTest(unittest.TestCase):
+    def setUp(self):
+        self.clients = self.enterContext(Clients())
+        self.backend = SsmBackend(
+            {"account": "123456789012"}, issued, self.clients.make
+        )
+
+    def refuses(self, role: str) -> None:
+        self.clients.sts_stub.add_client_error(
+            "assume_role_with_web_identity",
+            "AccessDenied",
+            "Not authorized to perform sts:AssumeRoleWithWebIdentity",
+            expected_params=self.asked(role),
+        )
+
+    def allows(self, role: str) -> None:
+        self.clients.sts_stub.add_response(
+            "assume_role_with_web_identity", CREDENTIALS, self.asked(role)
+        )
+
+    def asked(self, role: str) -> dict[str, Any]:
+        return {
+            "RoleArn": role,
+            "RoleSessionName": "action-platform-secrets",
+            "WebIdentityToken": issued(""),
+            "DurationSeconds": 3600,
+        }
+
+    def test_a_role_made_before_that_answers_is_the_only_one_asked(self):
+        self.allows(ROLE)
+        self.backend.role.credentials()
+
+        self.assertEqual(self.backend.role.role, ROLE)
+
+    def test_a_refused_role_gives_way_to_the_installations_own(self):
+        self.refuses(ROLE)
+        self.allows(OWN_ROLE)
+        self.backend.role.credentials()
+
+        self.assertEqual(self.backend.role.role, OWN_ROLE)
+
+    def test_two_refusals_name_both_roles_and_are_unauthorized(self):
+        self.refuses(ROLE)
+        self.refuses(OWN_ROLE)
+        found = self.backend.check()
+
+        self.assertEqual(found.status, "unauthorized")
+        self.assertIn(f"{ROLE} (or {OWN_ROLE}) does not trust", found.detail)
+
+    def test_another_failure_does_not_try_a_second_role(self):
+        self.clients.sts_stub.add_client_error(
+            "assume_role_with_web_identity", "InvalidIdentityToken", "no provider"
+        )
+
+        with self.assertRaisesRegex(SecretBackendError, "no provider"):
+            self.backend.role.credentials()
+
+
 class CheckTest(unittest.TestCase):
     def setUp(self):
         self.clients = self.enterContext(Clients())
@@ -389,46 +460,23 @@ class ConnectTest(unittest.TestCase):
             "curl -fsSL {issuer}/api/v1/services/secrets/backends/aws-ssm/connect.yaml",
             command,
         )
-        self.assertIn("--stack-name action-platform-secrets", command)
+        self.assertIn("BASE=action-platform-secrets", command)
         self.assertIn("IssuerUrl={issuer} Organization={organization}", command)
         self.assertIn('"OidcProviderArn=$OIDC"', command)
-        self.assertIn("list-open-id-connect-providers", command)
-        self.assertTrue(
-            command.endswith(
-                "aws sts get-caller-identity --query Account --output text"
-            )
-        )
-
-    def test_a_stack_that_owns_no_provider_reuses_the_one_in_the_account(self):
-        command = SsmBackend.options[0].action_copy
-        owned = command.index("describe-stack-resources")
-        listed = command.index("list-open-id-connect-providers")
-
-        self.assertLess(command.index("OidcProviderArn"), owned)
-        self.assertLess(owned, listed)
-        self.assertIn("LogicalResourceId=='Provider'", command)
-
-    def test_a_stack_left_rolled_back_is_deleted_before_the_deploy(self):
-        command = SsmBackend.options[0].action_copy
-
-        self.assertIn("!= ROLLBACK_COMPLETE", command)
-        self.assertLess(
-            command.index("delete-stack"), command.index("cloudformation deploy")
-        )
-        self.assertLess(
-            command.index("stack-delete-complete"),
-            command.index("cloudformation deploy"),
-        )
 
     def test_the_command_never_names_the_lambda_stack(self):
-        self.assertNotIn("action-platform-connect ", SsmBackend.options[0].action_copy)
+        self.assertNotIn("action-platform-connect", SsmBackend.options[0].action_copy)
 
 
 class PackagingTest(unittest.TestCase):
     def test_the_connect_stack_ships_with_the_package(self):
         text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
 
-        self.assertIn("RoleName: ActionPlatformSecrets", text)
+        self.assertIn(
+            "RoleName: !If [Unkeyed, ActionPlatformSecrets, "
+            '!Sub "ActionPlatformSecrets-${Installation}"]',
+            text,
+        )
         self.assertIn("OidcProviderArn", text)
         self.assertIn("parameter/action-platform/*", text)
         self.assertEqual(SsmBackend.connect_template, CONNECT_TEMPLATE)

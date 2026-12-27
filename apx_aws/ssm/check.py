@@ -56,7 +56,7 @@ class ConnectionCheck:
             return self._answer("error", f"{name} read back a different value")
 
         return self._answer(
-            "connected", f"wrote, read and deleted {name} as {self.role.settings.role}"
+            "connected", f"wrote, read and deleted {name} as {self.role.role}"
         )
 
     def _ssm(self) -> object:
