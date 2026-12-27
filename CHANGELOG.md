@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.14.0 — 2026-12-27
+
+### Features
+- **rds:** add the aws-rds database provider (#187)
+
 ## v1.13.0 — 2026-12-27
 
 ### Bug Fixes
