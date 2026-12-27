@@ -440,6 +440,16 @@ class PackagingTest(unittest.TestCase):
         self.assertEqual(text.count("Value: !Ref Organization"), 2)
         self.assertNotIn("action-platform:prefix", text)
 
+    def test_the_role_trusts_only_the_secrets_subject_of_each_organization(self):
+        text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
+
+        trust = text.split("AssumeRolePolicyDocument", 1)[1].split("Tags:", 1)[0]
+
+        self.assertIn('"${Host}:sub": ["org:${Trusted}:platform:secrets"]', trust)
+        self.assertIn("""- ':platform:secrets", "org:'""", trust)
+        self.assertNotIn("StringLike", trust)
+        self.assertNotIn(":*", trust)
+
     def test_without_boto3_the_backend_says_how_to_install_it(self):
         with mock.patch.dict("sys.modules", {"boto3": None}):
             backend = SsmBackend(SETTINGS, token)

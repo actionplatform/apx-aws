@@ -33,6 +33,16 @@ Without a deploy role, the plugins fall back to the AWS CLI credential chain (SS
 
 Running the connect command again updates the stack in place and keeps its organizations and OIDC provider. A connection made before a release that widens the deploy role (1.7.0 adds ECR for image functions) needs that rerun: readiness fails on `aws.permissions`, names the denied actions and says to rerun `action-platform aws-lambda connect` in AWS CloudShell.
 
+### Update an existing secrets stack
+
+The `ActionPlatformSecrets` role trusts only the subject `org:<slug>:platform:secrets` of each organization on the stack. A stack whose `TemplateVersion` output is below `4` still trusts every subject of those organizations.
+
+Update in this order:
+
+1. Upgrade the platform to a version that signs the secrets backend's tokens with that subject (actionplatform/action-platform#2920) and serves this template. A stack updated before that refuses the platform.
+2. Open the AWS SSM Parameter Store connection under Secrets, copy its command and run it again in AWS CloudShell. The stack updates in place and keeps its organizations and OIDC provider.
+3. Check that the `TemplateVersion` output of the `action-platform-secrets` stack is `4`.
+
 ### Image functions
 
 A function with `PackageType: Image` deploys with no configuration: `sam deploy --resolve-image-repos` keeps its ECR repository in a companion stack (`<stack>-<hash>-CompanionStack`). The deploy role may create, push to and delete only repositories whose `AwsSamCliCompanionStack` tag starts with the app's prefix; readiness simulates those actions only when the built template has an image function. `sam build` builds the image with docker, so the machine or worker that deploys needs a reachable docker daemon: readiness (`tool.docker`) and the deploy's preflight check it for a template with an image function only, and fail naming the cause and what to do (start a daemon, point `DOCKER_HOST` at one, or give the worker one).
