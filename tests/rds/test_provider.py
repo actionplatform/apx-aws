@@ -19,12 +19,14 @@ from apx_aws.rds import RdsProvider
 from apx_aws.rds.naming import identifier_of, tags_of
 from apx_aws.rds.settings import RdsSettings
 from apx_aws.rds.state import state_of
+from apx_aws.shared.naming.grants import RDS, Grant, digest_of
 from apx_aws.shared.naming.installation import key_of
 
 ISSUER = "https://platform.example.com"
 KEY = key_of(ISSUER)
 ACCOUNT = "123456789012"
-ROLE = f"arn:aws:iam::{ACCOUNT}:role/action-platform/ActionPlatformDatabases-{KEY}"
+ROLE = Grant(RDS, KEY, "acme").arn(ACCOUNT)
+OLD_ROLE = f"arn:aws:iam::{ACCOUNT}:role/action-platform/ActionPlatformDatabases-{KEY}"
 PASSWORD = "not-a-real-password"
 SPEC = DatabaseSpec("acme", "shop", "api", "prod", "shop_prod", "app", PASSWORD)
 NAME = identifier_of(SPEC, KEY)
@@ -918,7 +920,7 @@ class CheckTest(ProviderCase):
     def test_it_reads_and_finds_the_network(self):
         self.provider = self.connected(**NETWORK)
         self.assumes()
-        self.finds(None, f"ap-{KEY}-check")
+        self.finds(None, f"ap-{KEY}-{digest_of('acme', 8)}-check")
         self.rds.add_response(
             "describe_db_subnet_groups",
             {"DBSubnetGroups": [{"VpcId": "vpc-1"}]},
@@ -949,16 +951,44 @@ class CheckTest(ProviderCase):
         self.assertIn("AccessDenied", steps[-1].detail)
 
     def test_a_refused_role_names_the_subject(self):
-        self.stubs["sts"].add_client_error(
-            "assume_role_with_web_identity",
-            "AccessDenied",
-            "Not authorized to perform sts:AssumeRoleWithWebIdentity",
-        )
+        for _ in range(2):
+            self.stubs["sts"].add_client_error(
+                "assume_role_with_web_identity",
+                "AccessDenied",
+                "Not authorized to perform sts:AssumeRoleWithWebIdentity",
+            )
 
         (step,) = self.provider.check()
 
         self.assertFalse(step.ok)
         self.assertIn("org:acme:platform:databases", step.detail)
+
+    def test_the_role_a_stack_made_before_gave_still_answers(self):
+        self.stubs["sts"].add_client_error(
+            "assume_role_with_web_identity",
+            "AccessDenied",
+            "Not authorized to perform sts:AssumeRoleWithWebIdentity",
+        )
+        self.stubs["sts"].add_response(
+            "assume_role_with_web_identity",
+            {
+                "Credentials": {
+                    "AccessKeyId": "ASIAEXAMPLEEXAMPLE00",
+                    "SecretAccessKey": "secret-access-key-example",
+                    "SessionToken": "session-token-example",
+                    "Expiration": datetime(2030, 1, 1, tzinfo=timezone.utc),
+                }
+            },
+            {
+                "RoleArn": OLD_ROLE,
+                "RoleSessionName": "action-platform-databases",
+                "WebIdentityToken": issued(""),
+                "DurationSeconds": 3600,
+            },
+        )
+        self.provider.role.client("rds")
+
+        self.assertEqual(self.provider.role.arn, OLD_ROLE)
 
     def test_without_an_identity_nothing_is_called(self):
         self.provider = self.connected(identity=None)
@@ -991,9 +1021,35 @@ class ConnectTemplateTest(unittest.TestCase):
 
     def test_the_role_trusts_only_the_databases_subject(self):
         self.assertIn(
-            '"${Host}:sub": ["org:${Trusted}:platform:databases"]', self.trust
+            '"${Host}:sub": "org:${Organization}:platform:databases"', self.trust
         )
         self.assertNotIn("StringLike", self.trust)
+
+    def test_one_organization_never_writes_another_organizations_databases(self):
+        unscoped = {
+            "ReadNetwork",
+            "CreateWithDefaultGroups",
+            "CreateGroupsInAnyVpc",
+            "TagGroupsAsTheyAreCreated",
+            "RdsServiceRole",
+        }
+
+        for sid, statement in self.statements.items():
+            tagged = statement.get("Condition", {}).get("StringEquals", {})
+
+            if sid in unscoped:
+                continue
+
+            with self.subTest(sid):
+                for resource in self.listed(statement["Resource"]):
+                    if ":snapshot:" in resource:
+                        continue
+
+                    self.assertTrue(
+                        "ap-${Installation}-${OrganizationHash}-*" in resource
+                        or "aws:ResourceTag/action-platform:organization" in tagged
+                        or "aws:RequestTag/action-platform:organization" in tagged
+                    )
 
     def test_an_instance_is_created_only_encrypted(self):
         self.assertEqual(
@@ -1009,6 +1065,8 @@ class ConnectTemplateTest(unittest.TestCase):
             if action.startswith("ec2:") and not action.startswith("ec2:Describe")
         }
         managed = "action-platform:managed-by"
+        organization = "action-platform:organization"
+        name = "ap-${Installation}-${OrganizationHash}-*"
         own = self.statements["OwnGroups"]["Condition"]
         made = self.statements["CreateOwnGroups"]["Condition"]
         tagged = self.statements["TagGroupsAsTheyAreCreated"]["Condition"]
@@ -1025,21 +1083,27 @@ class ConnectTemplateTest(unittest.TestCase):
         self.assertEqual(
             own,
             {
-                "StringEquals": {f"aws:ResourceTag/{managed}": "action-platform"},
-                "StringLike": {"aws:ResourceTag/Name": "ap-${Installation}-*"},
+                "StringEquals": {
+                    f"aws:ResourceTag/{managed}": "action-platform",
+                    f"aws:ResourceTag/{organization}": "Organization",
+                },
+                "StringLike": {"aws:ResourceTag/Name": name},
             },
         )
         self.assertEqual(
             made,
             {
-                "StringEquals": {f"aws:RequestTag/{managed}": "action-platform"},
-                "StringLike": {"aws:RequestTag/Name": "ap-${Installation}-*"},
+                "StringEquals": {
+                    f"aws:RequestTag/{managed}": "action-platform",
+                    f"aws:RequestTag/{organization}": "Organization",
+                },
+                "StringLike": {"aws:RequestTag/Name": name},
             },
         )
         self.assertEqual(
             tagged, {"StringEquals": {"ec2:CreateAction": "CreateSecurityGroup"}}
         )
-        self.assertEqual(self.version, "2")
+        self.assertEqual(self.version, "3")
 
     def test_no_action_is_a_wildcard_and_writes_stay_on_own_names(self):
         for sid, statement in self.statements.items():
@@ -1051,7 +1115,7 @@ class ConnectTemplateTest(unittest.TestCase):
                 if sid in {"DeleteOwnDatabases", "FinalSnapshot", "TagOwnDatabases"}:
                     self.assertTrue(
                         all(
-                            ":ap-${Installation}-*" in r
+                            ":ap-${Installation}-" in r
                             for r in self.listed(statement["Resource"])
                         )
                     )

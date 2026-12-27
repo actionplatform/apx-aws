@@ -79,7 +79,7 @@ class LambdaTarget(Resolution, DeployTarget):
         return Origin(target=cls.name, joins=KIND)
 
     def environment(self, ctx: Context, variables: dict[str, str]) -> None:
-        """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`); kept in memory, never logged."""
+        """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`, `DATABASE_URL`); kept in memory, never logged."""
         self._workload = dict(variables)
 
     def operations(self) -> TargetOperations:

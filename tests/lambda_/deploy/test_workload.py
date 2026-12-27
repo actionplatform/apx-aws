@@ -92,13 +92,37 @@ class InjectTest(unittest.TestCase):
     def injected(self, text: str) -> tuple[dict, list[str]]:
         template = yaml_parse(text)
 
-        return template, workload.inject(template)
+        return template, workload.inject(template, VARIABLES)
 
-    def test_known_variables_become_template_parameters(self):
+    def test_every_variable_becomes_a_template_parameter(self):
+        found = workload.parameters({**VARIABLES, "DATABASE_URL": "x"})
+        name = workload.parameter("DATABASE_URL")
+
+        self.assertEqual(found, {"ApRuntimeToken": TOKEN, "ApApiUrl": URL, name: "x"})
+        self.assertRegex(name, r"^ApEnvDatabaseUrl[0-9a-f]{6}$")
+
+    def test_names_that_differ_only_in_underscores_do_not_meet(self):
+        self.assertNotEqual(workload.parameter("A_B"), workload.parameter("A__B"))
+
+    def test_a_name_lambda_refuses_is_refused(self):
+        for name in ("", "_PRIVATE", "1ST", "WITH-DASH", "LINE\n"):
+            with self.subTest(name), self.assertRaises(workload.Unpatchable):
+                workload.parameter(name)
+
+    def test_any_other_variable_is_hidden(self):
+        template = yaml_parse(SERVERLESS)
+        workload.inject(template, ["DATABASE_URL"])
+        name = workload.parameter("DATABASE_URL")
+
         self.assertEqual(
-            workload.parameters({**VARIABLES, "OTHER": "x"}),
-            {"ApRuntimeToken": TOKEN, "ApApiUrl": URL},
+            template["Parameters"][name],
+            {"Type": "String", "Default": "", "NoEcho": True},
         )
+        self.assertEqual(
+            template["Globals"]["Function"]["Environment"]["Variables"],
+            {"DATABASE_URL": {"Ref": name}},
+        )
+        self.assertNotIn("ApRuntimeToken", template["Parameters"])
 
     def test_a_sam_function_without_globals_gets_them(self):
         template, covered = self.injected(SERVERLESS)
@@ -288,6 +312,20 @@ class EnvironmentTest(unittest.TestCase):
         self.assertTrue(args[at + 2].startswith("file://"))
         self.assertNotIn(TOKEN, " ".join(args))
         self.assertFalse(Path(args[at + 2].removeprefix("file://")).exists())
+
+    def test_the_database_url_reaches_the_function_through_the_file(self):
+        target = LambdaTarget()
+        target.environment(self.ctx(), {"DATABASE_URL": TOKEN})
+
+        self.assertTrue(self.deploy(target).ok)
+
+        name = workload.parameter("DATABASE_URL")
+        environment = self.deployed[0]["Globals"]["Function"]["Environment"]
+
+        self.assertEqual(self.files, [{name: TOKEN}])
+        self.assertEqual(environment["Variables"], {"DATABASE_URL": {"Ref": name}})
+        self.assert_no_secret((self.root / workload.BUILT).read_text())
+        self.assert_no_secret(" ".join(self.sam_deploy()))
 
     def test_an_app_that_declared_them_deploys_as_before(self):
         self.write(DECLARED)

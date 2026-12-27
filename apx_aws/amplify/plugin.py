@@ -8,6 +8,7 @@ from action_platform.abc import ConnectionCheck, Option, Options, Plugin
 
 from apx_aws.shared.account import connection
 from apx_aws.shared.account.connect import CLOUDSHELL, connect_command
+from apx_aws.shared.naming.grants import AMPLIFY
 
 
 class AwsAmplifyPlugin(Plugin):
@@ -25,15 +26,15 @@ class AwsAmplifyPlugin(Plugin):
             "role_arn",
             "AWS account ID",
             "text",
-            help="The account the connect stack connected; the same ID as AWS Lambda's. Paste the ID the command prints.",
+            help="The same account ID as AWS Lambda's when it is one account. Amplify has its own role: run this command, then paste the ID it prints.",
             required=True,
             action_label="Connect AWS",
             action_url=CLOUDSHELL,
-            action_copy=connect_command(),
+            action_copy=connect_command(AMPLIFY),
         ),
     ]
 
     def check_connection(
         self, options: Options, identity: Callable[[str], str] | None = None
     ) -> ConnectionCheck:
-        return connection.check(options, identity)
+        return connection.check(options, identity, AMPLIFY)

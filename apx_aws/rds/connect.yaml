@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Action Platform databases - lets the platform create and delete an organization's RDS for PostgreSQL instances in this account. The platform's OIDC tokens assume one role, limited to the instances the platform names, ap-<key>-*. IAM only, no code, no AWS key.
+Description: Action Platform databases - lets the platform create and delete one organization's RDS for PostgreSQL instances in this account. IAM only, no code, no AWS key.
 
 Parameters:
   IssuerUrl:
@@ -9,23 +9,26 @@ Parameters:
   Organization:
     Type: String
     AllowedPattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-    Description: The organization slug on the platform
-  Organizations:
-    Type: CommaDelimitedList
-    Default: ""
-    Description: More organization slugs on the same platform this account keeps databases for, comma separated; empty trusts Organization alone
+    Description: The organization slug on the platform; the role trusts its tokens alone
+  OrganizationCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]{1,25}$"
+    Description: The organization as the role name holds it, computed by the connect command
+  OrganizationHash:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{8}$"
+    Description: The first characters of the SHA-256 of the organization slug, part of the name of every database it creates
   OidcProviderArn:
     Type: String
     Default: ""
-    Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url, for example the one another Action Platform stack created). Empty creates one.
+    Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url). Empty creates one.
   Installation:
     Type: String
     AllowedPattern: "^[0-9a-f]{12}$"
-    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives, so several platforms share one account
+    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives
 
 Conditions:
   CreateProvider: !Equals [!Ref OidcProviderArn, ""]
-  MoreOrganizations: !Not [!Equals [!Join ["", !Ref Organizations], ""]]
 
 Resources:
   Provider:
@@ -46,9 +49,9 @@ Resources:
   DatabasesRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "ActionPlatformDatabases-${Installation}"
-      Path: /action-platform/
-      Description: Assumed with the platform's OIDC token to create and delete the organization's databases.
+      RoleName: !Sub "ap-${Installation}-${OrganizationCode}-rds-database"
+      Path: !Sub "/action-platform/${Installation}/${Organization}/rds/"
+      Description: Creates and deletes the organization's databases.
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument: !Sub
         - |
@@ -62,7 +65,7 @@ Resources:
                 "Condition": {
                   "StringEquals": {
                     "${Host}:aud": "sts.amazonaws.com",
-                    "${Host}:sub": ["org:${Trusted}:platform:databases"]
+                    "${Host}:sub": "org:${Organization}:platform:databases"
                   }
                 }
               }
@@ -70,12 +73,6 @@ Resources:
           }
         - Host: !Select [1, !Split ["https://", !Ref IssuerUrl]]
           ProviderArn: !If [CreateProvider, !Ref Provider, !Ref OidcProviderArn]
-          Trusted: !Join
-            - ':platform:databases", "org:'
-            - !If
-              - MoreOrganizations
-              - !Split [",", !Join [",", [!Ref Organization, !Join [",", !Ref Organizations]]]]
-              - [!Ref Organization]
       Tags:
         - Key: action-platform:managed
           Value: "true"
@@ -83,19 +80,22 @@ Resources:
           Value: action-platform
         - Key: action-platform:organization
           Value: !Ref Organization
+        - Key: action-platform:service
+          Value: rds
       Policies:
-        - PolicyName: databases
+        - PolicyName: rds-database
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
               - Sid: CreateEncrypted
                 Effect: Allow
                 Action: rds:CreateDBInstance
-                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-*"
+                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-${OrganizationHash}-*"
                 Condition:
                   StringEquals:
                     rds:DatabaseEngine: postgres
                     aws:RequestTag/action-platform:managed-by: action-platform
+                    aws:RequestTag/action-platform:organization: !Ref Organization
                   Bool:
                     rds:StorageEncrypted: "true"
               - Sid: CreateWithDefaultGroups
@@ -109,13 +109,36 @@ Resources:
                 Effect: Allow
                 Action: rds:AddTagsToResource
                 Resource:
-                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-*"
-                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:snapshot:ap-${Installation}-*"
+                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-${OrganizationHash}-*"
+                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:snapshot:ap-${Installation}-${OrganizationHash}-*"
               - Sid: ReadOwnDatabases
                 Effect: Allow
                 Action: rds:DescribeDBInstances
-                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-*"
+                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-${OrganizationHash}-*"
               - Sid: DeleteOwnDatabases
+                Effect: Allow
+                Action:
+                  - rds:ModifyDBInstance
+                  - rds:DeleteDBInstance
+                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-${OrganizationHash}-*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/action-platform:managed-by: action-platform
+                    aws:ResourceTag/action-platform:organization: !Ref Organization
+              - Sid: FinalSnapshot
+                Effect: Allow
+                Action: rds:CreateDBSnapshot
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-${OrganizationHash}-*"
+                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:snapshot:ap-${Installation}-${OrganizationHash}-*"
+              - Sid: ReadDatabasesMadeBefore
+                Effect: Allow
+                Action: rds:DescribeDBInstances
+                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/action-platform:organization: !Ref Organization
+              - Sid: DeleteDatabasesMadeBefore
                 Effect: Allow
                 Action:
                   - rds:ModifyDBInstance
@@ -124,12 +147,18 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:ResourceTag/action-platform:managed-by: action-platform
-              - Sid: FinalSnapshot
+                    aws:ResourceTag/action-platform:organization: !Ref Organization
+              - Sid: SnapshotDatabasesMadeBefore
                 Effect: Allow
                 Action: rds:CreateDBSnapshot
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-*"
-                  - !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:snapshot:ap-${Installation}-*"
+                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/action-platform:organization: !Ref Organization
+              - Sid: NameSnapshotsOfDatabasesMadeBefore
+                Effect: Allow
+                Action: rds:CreateDBSnapshot
+                Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:snapshot:ap-${Installation}-*"
               - Sid: ReadNetwork
                 Effect: Allow
                 Action:
@@ -144,8 +173,9 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestTag/action-platform:managed-by: action-platform
+                    aws:RequestTag/action-platform:organization: !Ref Organization
                   StringLike:
-                    aws:RequestTag/Name: !Sub "ap-${Installation}-*"
+                    aws:RequestTag/Name: !Sub "ap-${Installation}-${OrganizationHash}-*"
               - Sid: CreateGroupsInAnyVpc
                 Effect: Allow
                 Action: ec2:CreateSecurityGroup
@@ -166,8 +196,9 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:ResourceTag/action-platform:managed-by: action-platform
+                    aws:ResourceTag/action-platform:organization: !Ref Organization
                   StringLike:
-                    aws:ResourceTag/Name: !Sub "ap-${Installation}-*"
+                    aws:ResourceTag/Name: !Sub "ap-${Installation}-${OrganizationHash}-*"
               - Sid: RdsServiceRole
                 Effect: Allow
                 Action: iam:CreateServiceLinkedRole
@@ -178,8 +209,8 @@ Resources:
 
 Outputs:
   TemplateVersion:
-    Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
-    Value: "2"
+    Description: Bumped when the role's policy changes; update the stack when it is behind the plugin's
+    Value: "3"
   DatabasesRoleArn:
-    Description: The role the platform assumes; the Amazon RDS connection takes this account's ID
+    Description: The role the platform assumes; the connection takes this account's ID
     Value: !GetAtt DatabasesRole.Arn

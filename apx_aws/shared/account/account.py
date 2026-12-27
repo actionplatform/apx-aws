@@ -10,6 +10,7 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.shared.account.session import tagged_prefix
 from apx_aws.shared.naming.env import app_in
+from apx_aws.shared.naming.grants import LAMBDA, Service, granted_in
 from apx_aws.shared.naming.installation import key_in, suffixed
 from apx_aws.shared.naming.naming import AppRef, Prefix, prefix_for
 
@@ -22,6 +23,7 @@ class Connected:
 
     role: str
     naming: Prefix
+    service: Service = LAMBDA
 
     @property
     def prefix(self) -> str:
@@ -38,6 +40,11 @@ class Connected:
     @property
     def boundary(self) -> str:
         """The boundary the role's connect stack made with it."""
+        grant = granted_in(self.role)
+
+        if grant:
+            return grant.boundary(self.account)
+
         return f"arn:aws:iam::{self.account}:{suffixed(BOUNDARY, key_in(self.role))}"
 
     @property
@@ -50,7 +57,9 @@ def role_path(prefix: str) -> str:
     return f"/action-platform/{prefix}/"
 
 
-def connected_account(ctx: Context, role: str, app: str | None) -> Connected:
+def connected_account(
+    ctx: Context, role: str, app: str | None, service: Service = LAMBDA
+) -> Connected:
     """The deploy role, and the prefix the platform's token carries for the app: the old one for its resources made before, `ap-<org>--<app>-` otherwise."""
     named = app_in(ctx, app)
     ref = AppRef.parse(named)
@@ -61,7 +70,9 @@ def connected_account(ctx: Context, role: str, app: str | None) -> Connected:
         )
 
     return Connected(
-        role=deploy_role_of(role), naming=prefix_for(ref, tagged_prefix(ctx))
+        role=deploy_role_of(role),
+        naming=prefix_for(ref, tagged_prefix(ctx)),
+        service=service,
     )
 
 

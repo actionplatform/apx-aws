@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.16.0 — 2026-12-27
+
+### Features
+- **connect:** one role per platform, organization, service and type (#199) (#201)
+- **secrets-manager:** add the aws-secrets-manager secrets backend (#194) (#198)
+
+### Bug Fixes
+- **sam:** use a private config directory when ~/.aws-sam is not usable (#205)
+
+### Chores
+- merge develop into the 1.15.0 sync branch
+
+## v1.15.0 — 2026-12-27
+
+### Features
+- **rds:** ask for region, size and network per database (#193) (#195)
+
+### Chores
+- **platform:** remove platform.toml (#189) (#190)
+
 ## v1.14.0 — 2026-12-27
 
 ### Features

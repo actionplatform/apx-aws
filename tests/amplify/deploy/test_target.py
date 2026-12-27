@@ -668,7 +668,7 @@ class PluginTest(unittest.TestCase):
         option = AwsAmplifyPlugin.options[0]
 
         self.assertEqual(option.key, "role_arn")
-        self.assertIn("Organizations=$ORGS", option.action_copy)
+        self.assertIn("GRANT=amplify-deploy", option.action_copy)
 
 
 SECRET = "apsr_s3cr3t-value"

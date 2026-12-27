@@ -180,28 +180,28 @@ class Deployment:
 
     def _inject(self, spec: Spec, variables: dict[str, str]) -> dict[str, str]:
         """The handed variables wired into the template `sam build` left, never the tracked one; the parameters `sam deploy` then takes, none when there is no function."""
-        values = workload.parameters(variables)
-
-        if not values:
+        if not variables:
             return {}
 
         built = spec.root / workload.BUILT
 
         try:
+            values = workload.parameters(variables)
+
             if not built.is_file():
                 raise workload.Unpatchable(
                     f"sam build left no {workload.BUILT.as_posix()}"
                 )
 
-            covered = workload.patch(built)
+            covered = workload.patch(built, variables)
         except workload.Unpatchable as e:
             raise DeployError(
-                f"aws/lambda cannot hand the function the platform's runtime token: {e}"
+                f"aws/lambda cannot hand the function the platform's variables: {e}"
             ) from None
 
         if not covered:
             emit(
-                "aws/lambda: template.yaml has no Lambda function: no runtime token to hand"
+                "aws/lambda: template.yaml has no Lambda function to hand variables to"
             )
 
             return {}

@@ -48,7 +48,8 @@ class ConnectionCheck:
         return self.role.arn
 
     def _read(self) -> str:
-        Instances(self.role.client("rds")).find(f"{prefix_of(self.role.key)}check")
+        name = f"{prefix_of(self.role.key, self.role.organization)}check"
+        Instances(self.role.client("rds")).find(name)
 
         return self.settings.region
 

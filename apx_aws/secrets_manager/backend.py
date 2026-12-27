@@ -20,11 +20,18 @@ from action_platform.core.secrets import (
 from apx_aws.secrets_manager.check import ConnectionCheck
 from apx_aws.secrets_manager.connect import OPTIONS
 from apx_aws.secrets_manager.names import LAYOUT
-from apx_aws.secrets_manager.session import KeyedRole
 from apx_aws.secrets_manager.settings import LIMIT, SecretsManagerSettings
 from apx_aws.secrets_manager.store import SecretStore
+from apx_aws.shared.account.session import grant_of
+from apx_aws.shared.naming.grants import SECRETS_MANAGER, Grant
+from apx_aws.shared.naming.installation import account_behind
 from apx_aws.shared.secrets.layout import ref_of, tags_of
-from apx_aws.shared.secrets.session import MakeClient, boto3_client
+from apx_aws.shared.secrets.session import (
+    AssumedRole,
+    MakeClient,
+    RoleRefused,
+    boto3_client,
+)
 
 
 def current_of(stages: Mapping[str, Any]) -> str:
@@ -57,7 +64,7 @@ class SecretsManagerBackend(SecretBackend):
     ) -> None:
         super().__init__(settings, identity)
         self.config = SecretsManagerSettings.parse(self.settings)
-        self.role = KeyedRole(self.config, identity, make)
+        self.role = AssumedRole(self.config, identity, make, self._roles)
         self._store: SecretStore | None = None
 
     @property
@@ -71,7 +78,26 @@ class SecretsManagerBackend(SecretBackend):
     def root(self) -> str:
         self.role.client("secretsmanager")
 
-        return LAYOUT.root_of(self.role.role)
+        return self._grant(self.role.token()).root
+
+    def _grant(self, token: str) -> Grant:
+        grant = grant_of(SECRETS_MANAGER, token)
+
+        if grant is None:
+            raise RoleRefused(
+                "the platform's identity token names no issuer or organization"
+            )
+
+        return grant
+
+    def _roles(self, token: str) -> tuple[str, ...]:
+        """The organization's own role in the account the connection names, else the role it names."""
+        account = account_behind(self.config.role)
+
+        if not account:
+            return (self.config.role,)
+
+        return (self._grant(token).arn(account),)
 
     def name_of(self, ref: SecretRef) -> str:
         """The secret of `ref`, refused before any call when its name cannot be held."""
@@ -125,4 +151,4 @@ class SecretsManagerBackend(SecretBackend):
         return metadata_of(ref, found, "VersionIdsToStages")
 
     def check(self) -> BackendCheck:
-        return ConnectionCheck(self.role).run()
+        return ConnectionCheck(self.role, lambda: self.root).run()
