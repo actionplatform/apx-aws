@@ -213,7 +213,7 @@ apx_aws/
 
 ## Runtime token on aws/lambda
 
-Nothing to configure. Every deploy the platform runs hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`, and `DATABASE_URL` when the scope has a database: after `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, a `NoEcho` one named `ApEnv…` for each other variable, and the environment variables to the built template (never to the tracked `template.yaml`), and `sam deploy` reads the values from a private file removed after the deploy, never from the command line. A template that already declares them keeps its own. Needs SAM CLI 1.157 or later.
+Nothing to configure. Every deploy the platform runs hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`, and `DATABASE_URL` when the scope has a database: after `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, a `NoEcho` one named `ApEnv…` for each other variable, and the environment variables to the built template (never to the tracked `template.yaml`), and `sam deploy` reads the values from a private file removed after the deploy, never from the command line. SAM functions also get `AP_HANDED`, a random mark, so each deploy publishes the version their alias serves with the values it handed. A template that already declares them keeps its own. Needs SAM CLI 1.157 or later.
 
 ## Development
 
