@@ -64,12 +64,12 @@ def private_config() -> str:
 
 def sam_config(env: dict[str, str]) -> dict[str, str]:
     """What to add to `env` so SAM has a config directory it can use: nothing when the caller set one or `~/.aws-sam` works."""
-    if env.get(SAM_CONFIG_DIR):
+    home = env.get("HOME") or env.get("USERPROFILE")
+
+    if env.get(SAM_CONFIG_DIR) or not home:
         return {}
 
-    home = Path(env.get("HOME") or Path.home())
-
-    if usable_config(home / ".aws-sam"):
+    if usable_config(Path(home) / ".aws-sam"):
         return {}
 
     return {SAM_CONFIG_DIR: private_config()}

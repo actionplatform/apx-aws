@@ -69,6 +69,10 @@ def test_unwritable_home(tmp_path: Path, locked) -> None:
     assert_private(shell.module_env(environment(home)), home)
 
 
+def test_env_without_a_home_is_left_alone() -> None:
+    assert shell.SAM_CONFIG_DIR not in shell.module_env({"PATH": os.environ["PATH"]})
+
+
 def test_caller_choice_wins(tmp_path: Path, locked) -> None:
     locked(tmp_path)
     env = {**environment(tmp_path), shell.SAM_CONFIG_DIR: "/chosen"}
