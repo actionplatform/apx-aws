@@ -56,7 +56,7 @@ Running the connect command again updates the stack in place and keeps its organ
 | Connection | `TemplateVersion` | Needed for | Works without it |
 |------------|-------------------|------------|------------------|
 | Amazon RDS | `2` | new public databases, and new private ones without `security_groups` given | databases that exist, and new private ones with `security_groups` |
-| AWS Lambda | `13` | a function that joins the VPC of a private database created from 1.15.0 on | every other deploy, one of an app with an older private database included |
+| AWS Lambda | `13` | a function that joins the VPC of a private database created from 1.16.0 on | every other deploy, one of an app with an older private database included |
 
 A connection made before a release that widens the deploy role (1.7.0 adds ECR for image functions) needs that rerun: readiness fails on `aws.permissions`, names the denied actions and says to rerun `action-platform aws-lambda connect` in AWS CloudShell.
 
@@ -146,7 +146,7 @@ Deleting a database turns deletion protection off, takes the final snapshot `<in
 |---|---|---|
 | Address | public, in the default VPC of the region, which must exist | only inside its VPC: the one of `subnet_group`, else the default VPC |
 | Security group | one of its own: TCP 5432 from the app's fixed addresses, or **from any address** (`0.0.0.0/0` and `::/0`) when the app has none | the `security_groups` given, else one of its own that lets its members in on TCP 5432 |
-| Reached from | anywhere the group allows | an `aws/lambda` app: the deploy puts its functions in the VPC of a database created from 1.15.0 on |
+| Reached from | anywhere the group allows | an `aws/lambda` app: the deploy puts its functions in the VPC of a database created from 1.16.0 on |
 
 Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. The addresses are read once, when the database is created: a change of the app's addresses afterwards does not change the group.
 
@@ -154,7 +154,7 @@ The group of a database is named after its instance and tagged like it. The prov
 
 ### Functions in the VPC of a private database
 
-A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. The platform hands the network only for databases created from 1.15.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any.
+A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. The platform hands the network only for databases created from 1.16.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any.
 
 - A function in a VPC has no outbound internet unless its subnets route through a NAT gateway, which the platform does not create. The deploy logs a warning.
 - The functions take the subnets of the instance, 16 at most and spread over their zones, without the ones in `use1-az3`, which AWS says not to use with Lambda, and its security groups, 5 at most. With `security_groups` of your own, one of them must let its own members in on TCP 5432, as the VPC's default group does.
