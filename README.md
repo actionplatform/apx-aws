@@ -6,7 +6,7 @@ AWS for Action Platform. One package, three plugins:
 |--------|----------|-------------|
 | `aws-lambda` | the `aws/lambda` deploy target (SAM) | `apx_aws.lambda_:AwsLambdaPlugin` |
 | `aws-amplify` | the `aws/amplify` deploy target (Amplify Hosting, one branch per scope) | `apx_aws.amplify:AwsAmplifyPlugin` |
-| `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under `/action-platform/`) | `apx_aws.ssm:SsmBackend` |
+| `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under the platform's own path) | `apx_aws.ssm:SsmBackend` |
 
 ## Install
 
@@ -38,6 +38,8 @@ Both stacks deploy to `us-east-1` and trust the organizations already listed on 
 - **A stack made before the names had a key** (`action-platform-connect`, `action-platform-secrets`) stays with the platform in its `IssuerUrl`: that platform's command updates it in place and keeps its names.
 
 The connection takes the account ID in every case. The plugin assumes the role without a key first and, when AWS refuses it, the one with the platform's key.
+
+Secrets live at `/action-platform-<key>/<app>/<scope>/<NAME>`, and the role of a platform reaches only that path. A stack made before keeps `/action-platform/<app>/<scope>/<NAME>` and its role reaches `/action-platform/*`, which does not include the paths with a key. Deleting such a stack and connecting again gives the platform the new path: set its secrets again.
 
 The names of the resources a deploy creates come from the organization and app slugs (`ap-<org>--<app>--<scope>`), not from the platform. Two platforms must not deploy an app with the same organization and app slugs to the same account and region.
 

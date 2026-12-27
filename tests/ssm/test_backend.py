@@ -289,6 +289,8 @@ class BackendTest(unittest.TestCase):
         with self.assertRaisesRegex(SecretBackendError, "name"):
             self.backend.get(SecretRef("app1", "prod", "DB URL"))
 
+        self.assertEqual(self.clients.made, [])
+
     def test_credentials_are_assumed_once_per_backend(self):
         self.clients.assumes()
 
@@ -342,6 +344,39 @@ class InstallationRoleTest(unittest.TestCase):
 
         self.assertEqual(self.backend.role.role, OWN_ROLE)
 
+    def test_a_role_made_before_keeps_its_parameters_where_they_are(self):
+        self.allows(ROLE)
+
+        self.assertEqual(self.backend.name_of(REF), NAME)
+
+    def test_the_own_role_reads_lists_and_probes_under_its_own_root(self):
+        root = f"/action-platform-{key_of(ISSUER)}"
+        name = f"{root}/app1/prod/DB_URL"
+        path = {"Key": "Path", "Option": "OneLevel", "Values": [f"{root}/app1/prod"]}
+        self.refuses(ROLE)
+        self.allows(OWN_ROLE)
+        self.clients.ssm_stub.add_response(
+            "get_parameter",
+            {"Parameter": {"Name": name, "Value": "x"}},
+            {"Name": name, "WithDecryption": True},
+        )
+        self.clients.ssm_stub.add_response(
+            "describe_parameters",
+            {"Parameters": [{"Name": name, "Version": 1}]},
+            {"ParameterFilters": [path], "MaxResults": 50},
+        )
+        probed = []
+
+        self.assertEqual(self.backend.get(REF), "x")
+        self.assertEqual([m.ref for m in self.backend.list("app1", "prod")], [REF])
+
+        self.clients.ssm_stub.add_client_error("put_parameter", "AccessDeniedException")
+        ConnectionCheck(
+            self.backend.role, "Standard", lambda r: probed.append(r) or f"{r}/x"
+        ).run()
+
+        self.assertEqual(probed, [root])
+
     def test_two_refusals_name_both_roles_and_are_unauthorized(self):
         self.refuses(ROLE)
         self.refuses(OWN_ROLE)
@@ -367,7 +402,7 @@ class CheckTest(unittest.TestCase):
         backend = SsmBackend(SETTINGS, identity, self.clients.make)
 
         return ConnectionCheck(
-            backend.role, "Standard", lambda: "/action-platform/_check/probe"
+            backend.role, "Standard", lambda root: f"{root}/_check/probe"
         ).run()
 
     def probe(self, read: str | None = None) -> None:
@@ -479,6 +514,7 @@ class PackagingTest(unittest.TestCase):
         )
         self.assertIn("OidcProviderArn", text)
         self.assertIn("parameter/action-platform/*", text)
+        self.assertIn("parameter/action-platform-${Installation}/*", text)
         self.assertEqual(SsmBackend.connect_template, CONNECT_TEMPLATE)
 
     def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):

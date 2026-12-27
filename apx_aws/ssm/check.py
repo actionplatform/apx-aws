@@ -8,15 +8,15 @@ from collections.abc import Callable
 from action_platform.core.secrets import BackendCheck, SecretBackendError
 from action_platform.core.secrets.backend import CheckStatus
 
-from apx_aws.ssm.paths import ROOT
+from apx_aws.ssm.paths import ROOT, root_of
 from apx_aws.ssm.session import AssumedRole
 from apx_aws.ssm.store import ParameterStore
 
 REFUSED = ("AccessDenied", "not authorized", "does not trust", "UnrecognizedClient")
 
 
-def probe_name() -> str:
-    return f"{ROOT}/_check/{secrets.token_hex(8)}"
+def probe_name(root: str = ROOT) -> str:
+    return f"{root}/_check/{secrets.token_hex(8)}"
 
 
 class ConnectionCheck:
@@ -24,7 +24,7 @@ class ConnectionCheck:
         self,
         role: AssumedRole,
         tier: str,
-        name: Callable[[], str] = probe_name,
+        name: Callable[[str], str] = probe_name,
     ) -> None:
         self.role = role
         self.tier = tier
@@ -32,11 +32,11 @@ class ConnectionCheck:
         self.steps: list[tuple[str, bool]] = []
 
     def run(self) -> BackendCheck:
-        name = self.name()
         value = secrets.token_hex(16)
 
         try:
             store = ParameterStore(self._step("assume role", self._ssm), self.tier)
+            name = self.name(root_of(self.role.role))
             self._step("write", lambda: store.put(name, value))
             read = self._step("read", lambda: store.get(name))
 

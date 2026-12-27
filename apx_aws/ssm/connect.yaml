@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Action Platform secrets - lets the platform keep an organization's secrets in this account's SSM Parameter Store. The platform's OIDC tokens assume one role, limited to the /action-platform/* parameters. IAM only, no code, no AWS key.
+Description: Action Platform secrets - lets the platform keep an organization's secrets in this account's SSM Parameter Store. The platform's OIDC tokens assume one role, limited to the platform's own parameters, /action-platform-<key>/* (/action-platform/* for a stack made before). IAM only, no code, no AWS key.
 
 Parameters:
   IssuerUrl:
@@ -48,7 +48,7 @@ Resources:
     Properties:
       RoleName: !If [Unkeyed, ActionPlatformSecrets, !Sub "ActionPlatformSecrets-${Installation}"]
       Path: /action-platform/
-      Description: Assumed with the platform's OIDC token to read and write the organization's secrets under /action-platform/.
+      Description: Assumed with the platform's OIDC token to read and write the organization's secrets.
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument: !Sub
         - |
@@ -97,7 +97,10 @@ Resources:
                   - ssm:GetParametersByPath
                   - ssm:DeleteParameter
                   - ssm:AddTagsToResource
-                Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
+                Resource: !If
+                  - Unkeyed
+                  - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
+                  - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform-${Installation}/*"
               - Sid: DescribeParameters
                 Effect: Allow
                 Action: ssm:DescribeParameters
