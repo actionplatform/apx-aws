@@ -14,6 +14,7 @@ from action_platform.core.context import Check, Context, DeployResult, Diagnosis
 from action_platform.plugins import machine_env
 
 from apx_aws.lambda_.deploy.deployment import Deployment
+from apx_aws.lambda_.deploy.handover import Handover
 from apx_aws.lambda_.deploy.maintenance import Maintenance
 from apx_aws.lambda_.deploy.network import KIND
 from apx_aws.lambda_.deploy.operations import LambdaOperations
@@ -81,6 +82,18 @@ class LambdaTarget(Resolution, DeployTarget):
     def environment(self, ctx: Context, variables: dict[str, str]) -> None:
         """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`, `DATABASE_URL`); kept in memory, never logged."""
         self._workload = dict(variables)
+
+    def apply_environment(self, ctx: Context, variables: dict[str, str]) -> None:
+        """Write `variables` to the scope's stack now, for a target a CI job deploys: the job's `sam deploy` keeps them."""
+        if not variables:
+            return
+
+        spec = self.spec(ctx)
+        spec.deployable()
+        access = self.credentials(ctx, spec).access(spec)
+        described = self.parts(spec, access).stack.describe()
+
+        Handover(spec, access).run(variables, described)
 
     def operations(self) -> TargetOperations:
         return LambdaOperations(self)
