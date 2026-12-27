@@ -53,6 +53,21 @@ def parameters(stack_name: str, region: str) -> dict[str, str] | None:
     }
 
 
+def provider_of(issuer: str) -> str:
+    """The OIDC provider the account already has for the issuer, since AWS allows one per url; empty when it has none."""
+    host = issuer.rstrip("/").removeprefix("https://")
+    data = shell.aws("iam", "list-open-id-connect-providers")
+
+    return next(
+        (
+            entry["Arn"]
+            for entry in data.get("OpenIDConnectProviderList") or []
+            if entry.get("Arn", "").endswith(f"/{host}")
+        ),
+        "",
+    )
+
+
 def grant_for(issuer: str, organization: str, service: str) -> Grant:
     found = {s.name: s for s in (LAMBDA, AMPLIFY)}
 
@@ -89,7 +104,9 @@ def connect(
             f"the stack {stack} belongs to {found.get('IssuerUrl')}: leave --stack-name out, or give one of its own"
         )
 
-    provider = oidc_provider_arn or (found or {}).get("OidcProviderArn", "")
+    provider = oidc_provider_arn or (
+        found.get("OidcProviderArn", "") if found else provider_of(issuer)
+    )
     shell.run(deploy_args(issuer, grant, region, stack, provider))
     show_role(stack, region)
 

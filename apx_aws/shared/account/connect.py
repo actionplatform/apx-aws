@@ -35,9 +35,9 @@ def stack_command(template: str, file: str, service: Service) -> str:
         f"if [ ${{#ORG}} -gt {WHOLE} ]; then"
         f' CODE=$(printf %s "$ORG" | cut -c1-{CUT})-$(printf %s "$ORG" | sha256sum | cut -c1-6); fi',
         *([before] if before else []),
-        f"BASE={STACK}",
+        f"PREFIX={STACK}",
         f"GRANT={service.slug}",
-        "STACK=$BASE-$KEY-$ORG-$GRANT",
+        "STACK=$PREFIX-$KEY-$ORG-$GRANT",
         "param() { "
         f"{STACKS} --query \"Stacks[?StackName=='$1'].Parameters[]"
         "|[?ParameterKey=='$2'].ParameterValue\" --output text"

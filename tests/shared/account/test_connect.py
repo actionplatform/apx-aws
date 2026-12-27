@@ -1,5 +1,6 @@
 import re
 import unittest
+from unittest import mock
 
 import yaml
 from action_platform.core.exception import DeployError
@@ -81,6 +82,16 @@ class GrantForTest(unittest.TestCase):
         for organization, service in (("acme", "ssm"), ("Acme/x", "lambda")):
             with self.assertRaises(DeployError):
                 cli.grant_for(self.URL, organization, service)
+
+
+class ProviderOfTest(unittest.TestCase):
+    def test_the_provider_another_stack_made_is_reused(self):
+        arn = "arn:aws:iam::123456789012:oidc-provider/platform.example.com"
+        listed = {"OpenIDConnectProviderList": [{"Arn": arn}]}
+
+        with mock.patch.object(cli.shell, "aws", return_value=listed):
+            self.assertEqual(cli.provider_of("https://platform.example.com/"), arn)
+            self.assertEqual(cli.provider_of("https://other.example.com"), "")
 
 
 class Tagless(yaml.SafeLoader):
