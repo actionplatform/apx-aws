@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.13.0 — 2026-12-27
+
+### Bug Fixes
+- **ssm:** keep each platform's secrets under its own path (#180) (#182)
+- give each platform its own connect stack and role in an AWS account (#179) (#181)
+
 ## v1.12.5 — 2026-12-27
 
 ### Bug Fixes
