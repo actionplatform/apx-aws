@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Mapping
 from typing import Any
 
 from action_platform.database_provider import (
+    Access,
     DatabaseInfo,
     DatabaseProvider,
     DatabaseProviderError,
@@ -16,7 +18,7 @@ from action_platform.database_provider import (
 )
 
 from apx_aws.rds.check import ConnectionCheck
-from apx_aws.rds.connect import OPTIONS
+from apx_aws.rds.connect import DATABASE_OPTIONS, OPTIONS, PRIVATE_OPTIONS
 from apx_aws.rds.instances import Instances
 from apx_aws.rds.naming import identifier_of, tags_of
 from apx_aws.rds.session import AssumedRole, Identity, MakeClient, boto3_client
@@ -36,6 +38,8 @@ class RdsProvider(DatabaseProvider):
     slug = "aws-rds"
     name = "Amazon RDS"
     options = OPTIONS
+    database_options = DATABASE_OPTIONS
+    private_options = PRIVATE_OPTIONS
 
     def __init__(
         self,
@@ -46,14 +50,22 @@ class RdsProvider(DatabaseProvider):
         super().__init__(settings)
         self.config = RdsSettings.parse(self.settings)
         self.role = AssumedRole(self.config, identity, make)
-        self._instances: Instances | None = None
+        self.sleep = time.sleep
 
-    @property
-    def instances(self) -> Instances:
-        if self._instances is None:
-            self._instances = Instances(self.role.client("rds"))
+    def validate(self, access: Access, options: Mapping[str, str]) -> None:
+        self._parsed(options)
 
-        return self._instances
+    def settings_of(self, spec: DatabaseSpec) -> RdsSettings:
+        """The database's own options; one created before it kept any reads them from the connection."""
+        return self._parsed(spec.options)
+
+    def instances_of(self, spec: DatabaseSpec) -> Instances:
+        region = self.settings_of(spec).region
+
+        return Instances(self.role.client("rds", region), self.sleep)
+
+    def _parsed(self, options: Mapping[str, str]) -> RdsSettings:
+        return RdsSettings.parse({**self.settings, **options})
 
     def check(self) -> list[Step]:
         return ConnectionCheck(self.role).run()
@@ -64,15 +76,16 @@ class RdsProvider(DatabaseProvider):
 
         creatable(spec)
         name = self.name_of(spec)
-        found = self.instances.find(name)
+        instances = self.instances_of(spec)
+        found = instances.find(name)
 
         if found is None:
-            created = self.instances.create(name, spec, self.config)
+            created = instances.create(name, spec, self.settings_of(spec))
 
             if created is not None:
                 return info_of(created)
 
-            found = self.instances.find(name)
+            found = instances.find(name)
 
         if found is None:
             raise DatabaseProviderError(
@@ -85,7 +98,7 @@ class RdsProvider(DatabaseProvider):
 
     def status(self, spec: DatabaseSpec) -> DatabaseInfo:
         name = self.name_of(spec)
-        found = self.instances.find(name)
+        found = self.instances_of(spec).find(name)
 
         if found is None:
             return DatabaseInfo(
@@ -96,7 +109,8 @@ class RdsProvider(DatabaseProvider):
 
     def delete(self, spec: DatabaseSpec) -> None:
         name = self.name_of(spec)
-        found = self.instances.find(name)
+        instances = self.instances_of(spec)
+        found = instances.find(name)
         status = (found or {}).get("DBInstanceStatus")
 
         if found is None or status == DELETING:
@@ -118,7 +132,7 @@ class RdsProvider(DatabaseProvider):
                 f"{name} is still being created: delete it when it is ready"
             )
 
-        snapshot = self.instances.delete(name, bool(found.get("DeletionProtection")))
+        snapshot = instances.delete(name, bool(found.get("DeletionProtection")))
         log.info(
             "%s is being deleted; its data stays in the snapshot %s", name, snapshot
         )

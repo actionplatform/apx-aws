@@ -97,6 +97,11 @@ class ProviderCase(unittest.TestCase):
             {"account": ACCOUNT, "region": "eu-west-1", **settings}, identity, self.make
         )
 
+    def regions(self) -> list[str]:
+        return [
+            kwargs["region_name"] for service, kwargs in self.made if service == "rds"
+        ]
+
     def make(self, service: str, **kwargs: Any) -> Any:
         self.made.append((service, kwargs))
 
@@ -164,11 +169,28 @@ class SettingsTest(unittest.TestCase):
                 RdsSettings.parse({"account": ACCOUNT, key: value})
 
     def test_no_option_is_a_secret(self):
-        self.assertEqual({option.kind for option in RdsProvider.options}, {"text"})
+        asked = (*RdsProvider.options, *RdsProvider.asked("private"))
+
+        self.assertEqual({option.kind for option in asked}, {"text"})
+
+    def test_the_connection_asks_only_for_the_account(self):
+        self.assertEqual([o.key for o in RdsProvider.options], ["account"])
         self.assertEqual(
-            [option.key for option in RdsProvider.options if option.required],
-            ["account"],
+            [o.key for o in RdsProvider.asked("private")],
+            ["region", "instance_class", "subnet_group", "security_groups"],
         )
+        self.assertFalse(any(o.required for o in RdsProvider.asked("private")))
+
+    def test_a_database_settles_on_the_defaults_and_refuses_a_malformed_value(self):
+        provider = RdsProvider({"account": ACCOUNT})
+
+        self.assertEqual(
+            provider.settle("private", {}),
+            {"region": "us-east-1", "instance_class": "db.t4g.micro"},
+        )
+
+        with self.assertRaisesRegex(DatabaseProviderError, "moon"):
+            provider.settle("private", {"region": "moon"})
 
 
 class NamingTest(unittest.TestCase):
@@ -249,6 +271,43 @@ class EnsureTest(ProviderCase):
         )
 
         self.provider.ensure(SPEC)
+
+    def test_the_database_s_own_options_win_over_the_connection(self):
+        self.provider = self.connected(**NETWORK, instance_class="db.t4g.small")
+        self.assumes()
+        self.finds(None)
+        self.rds.add_response(
+            "create_db_instance",
+            {"DBInstance": instance("creating")},
+            {
+                **CREATED,
+                "DBInstanceClass": "db.t4g.large",
+                "DBSubnetGroupName": "other",
+                "VpcSecurityGroupIds": ["sg-0c3"],
+            },
+        )
+
+        self.provider.ensure(
+            spec(
+                options={
+                    "region": "sa-east-1",
+                    "instance_class": "db.t4g.large",
+                    "subnet_group": "other",
+                    "security_groups": "sg-0c3",
+                }
+            )
+        )
+
+        self.assertEqual(self.regions(), ["sa-east-1"])
+
+    def test_two_databases_of_a_connection_live_in_their_own_regions(self):
+        self.assumes()
+
+        for region in ("sa-east-1", "eu-west-1", "sa-east-1"):
+            self.finds(instance())
+            self.provider.status(spec(options={"region": region}))
+
+        self.assertEqual(self.regions(), ["sa-east-1", "eu-west-1"])
 
     def test_an_existing_instance_is_answered_untouched(self):
         self.assumes()
@@ -333,7 +392,7 @@ class DeleteTest(ProviderCase):
     def setUp(self):
         super().setUp()
         self.assumes()
-        self.provider.instances.sleep = mock.Mock()
+        self.provider.sleep = mock.Mock()
 
     def deletes(self) -> dict[str, Any]:
         return {
@@ -353,7 +412,7 @@ class DeleteTest(ProviderCase):
             self.provider.delete(spec(external_ref=NAME))
 
         self.assertTrue(re.search(rf"{NAME}-final-\d{{14}}$", logged.output[0]))
-        self.provider.instances.sleep.assert_called_once()
+        self.provider.sleep.assert_called_once()
 
     def test_an_instance_gone_or_going_is_not_an_error(self):
         for found in (None, instance("deleting")):

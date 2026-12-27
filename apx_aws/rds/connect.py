@@ -1,4 +1,4 @@
-"""The connect form: a CloudShell command that deploys the databases connect stack and prints the account ID, then where and how large the instances are."""
+"""What the provider asks: the account ID, printed by a CloudShell command that deploys the databases connect stack, for the connection; where and how large the instance is, for each database."""
 
 from __future__ import annotations
 
@@ -22,30 +22,34 @@ OPTIONS = (
         action_url=CLOUDSHELL,
         action_copy=stack_command(released(TEMPLATE), "ap-databases.yaml", STACK),
     ),
+)
+DATABASE_OPTIONS = (
     Option(
         "region",
         "Region",
         "text",
-        help="Where new databases are created. Changing it hides the ones already created in the other region.",
+        help="Where the database is created.",
         default=DEFAULT_REGION,
     ),
+    Option(
+        "instance_class",
+        "Size",
+        "text",
+        help="The instance class. It can be changed later in AWS.",
+        default=DEFAULT_CLASS,
+    ),
+)
+PRIVATE_OPTIONS = (
     Option(
         "subnet_group",
         "DB subnet group",
         "text",
-        help="An existing DB subnet group in the VPC the apps run in. Empty uses the default VPC.",
+        help="An existing DB subnet group in the VPC the app runs in.",
     ),
     Option(
         "security_groups",
         "Security groups",
         "text",
-        help="Existing security group ids, comma separated, that let the apps in on port 5432. Empty uses the VPC's default group. Their rules are never changed.",
-    ),
-    Option(
-        "instance_class",
-        "Instance class",
-        "text",
-        help="The size of new databases; one already created keeps its own.",
-        default=DEFAULT_CLASS,
+        help="Existing security group ids, comma separated, that let the app in on port 5432. Their rules are never changed.",
     ),
 )
