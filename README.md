@@ -18,7 +18,7 @@ action-platform plugin install aws-ssm
 action-platform plugin install aws-rds
 ```
 
-Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and `action-platform>=0.88.0`. The AWS CLI, SAM CLI and boto3 install with the package.
+Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and `action-platform>=0.112.0`. The AWS CLI, SAM CLI and boto3 install with the package.
 
 ## Connect an AWS account
 
@@ -98,7 +98,7 @@ A pending domain is bound again by the redeploys the platform queues. A hostname
 
 ## Databases on aws-rds
 
-Each app and scope gets its own Amazon RDS for PostgreSQL instance, named `ap-<key>-<app>-<scope>-<hash>`. The provider needs an `action-platform` release that has the `action_platform.database_provider` group and hands the provider an identity token for the subject `org:<slug>:platform:databases`.
+Each app and scope gets its own Amazon RDS for PostgreSQL instance, named `ap-<key>-<app>-<scope>-<hash>`. The provider needs a platform that hands it an identity token for the subject `org:<slug>:platform:databases`.
 
 | Option | Default | Effect |
 |--------|---------|--------|
