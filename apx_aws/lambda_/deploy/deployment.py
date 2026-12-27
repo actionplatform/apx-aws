@@ -49,11 +49,13 @@ class Deployment:
             if probed is not None:
                 return probed
 
+        joined = network.usable(joined, spec.region, access.env)
         parts.sam.build()
         self._reject_native(spec)
-        network.join(spec.root / workload.BUILT, joined)
         parts.stack.clear_failed_creation()
-        plan = binder.plan(hostnames, parameters_of(parts.stack.describe()))
+        described = parts.stack.describe()
+        network.join(spec.root / workload.BUILT, joined, outputs_of(described))
+        plan = binder.plan(hostnames, parameters_of(described))
         parameters = {**self._inject(spec, variables), **plan.parameters}
         failed = self._publish(spec, parts, parameters)
 

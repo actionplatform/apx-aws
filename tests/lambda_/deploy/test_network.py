@@ -1,4 +1,6 @@
+import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -10,6 +12,7 @@ from samcli.yamlhelper import yaml_parse
 from samtranslator.translator.transform import transform
 
 from apx_aws.amplify.deploy.target import AmplifyTarget
+from apx_aws.lambda_.checks.permissions import statements_of
 from apx_aws.lambda_.deploy import network, workload
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell
@@ -82,7 +85,15 @@ class AttachTest(unittest.TestCase):
 
     def translated(self, template: dict) -> dict:
         with mock.patch.dict("os.environ", {"AWS_DEFAULT_REGION": "us-east-1"}):
-            return transform(template, {}, mock.Mock(load=lambda: {}))["Resources"]
+            return transform(
+                template,
+                {},
+                mock.Mock(
+                    load=lambda: {
+                        POLICY: f"arn:aws:iam::aws:policy/service-role/{POLICY}"
+                    }
+                ),
+            )["Resources"]
 
     def versions(self, resources: dict) -> list[str]:
         return [k for k, v in resources.items() if v["Type"] == "AWS::Lambda::Version"]
@@ -103,6 +114,56 @@ class AttachTest(unittest.TestCase):
         after = self.translated(self.attached(SERVERLESS)[0])
 
         self.assertNotEqual(self.versions(before), self.versions(after))
+
+    def test_the_version_follows_the_network_and_nothing_else(self):
+        joined = self.versions(self.translated(self.attached(SERVERLESS)[0]))
+        tagged = self.translated(
+            self.attached(
+                SERVERLESS.replace(
+                    "      AutoPublishAlias: live\n",
+                    "      AutoPublishAlias: live\n      Tags: {team: a}\n",
+                )
+            )[0]
+        )
+        moved = yaml_parse(SERVERLESS)
+        network.attach(moved, replace(VPC, security_groups=("sg-2",)))
+
+        self.assertEqual(joined, self.versions(tagged))
+        self.assertNotEqual(joined, self.versions(self.translated(moved)))
+
+    def test_a_function_that_left_keeps_the_role_it_had(self):
+        joined = self.translated(self.attached(SERVERLESS)[0])
+        left = yaml_parse(SERVERLESS)
+        network.keep(left, {"Api"})
+        after = self.translated(left)
+
+        self.assertEqual(joined["ApiRole"], after["ApiRole"])
+        self.assertNotIn("VpcConfig", after["Api"]["Properties"])
+        self.assertNotEqual(self.versions(joined), self.versions(after))
+
+    def test_a_policy_kept_joins_the_ones_the_function_names(self):
+        for given, kept in (
+            ("Policies: Own", ["Own", POLICY]),
+            ("Policies: [Own]", ["Own", POLICY]),
+            (f"Policies: [{POLICY}]", [POLICY]),
+        ):
+            template = yaml_parse(
+                SERVERLESS.replace("AutoPublishAlias: live", given, 1)
+            )
+            network.keep(template, {"Api"})
+
+            with self.subTest(given):
+                self.assertEqual(
+                    template["Resources"]["Api"]["Properties"]["Policies"], kept
+                )
+
+    def test_a_raw_function_that_left_keeps_the_policy_on_its_role(self):
+        template = yaml_parse(RAW)
+        network.keep(template, {"Worker"})
+        resources = template["Resources"]
+
+        self.assertIn(POLICY, str(resources["Role"]["Properties"]["ManagedPolicyArns"]))
+        self.assertNotIn("VpcConfig", resources["Worker"]["Properties"])
 
     def test_a_network_the_globals_declare_is_the_functions_own(self):
         template, joined = self.attached(GLOBALS)
@@ -139,6 +200,53 @@ class AttachTest(unittest.TestCase):
         self.assertEqual(network.explained("other"), "other")
 
 
+class UsableTest(unittest.TestCase):
+    def usable(self, subnets: dict[str, str]) -> tuple[str, ...]:
+        answer = {
+            "Subnets": [
+                {"SubnetId": name, "AvailabilityZoneId": zone}
+                for name, zone in subnets.items()
+            ]
+        }
+
+        with mock.patch.object(shell, "aws", return_value=answer) as called:
+            found = network.usable(
+                replace(VPC, subnets=tuple(subnets)), "us-east-1", {"KEY": "x"}
+            )
+
+        self.assertEqual(
+            called.call_args.args, ("ec2", "describe-subnets", "--subnet-ids", *subnets)
+        )
+
+        return found.subnets
+
+    def test_the_zone_aws_says_not_to_use_is_left_out(self):
+        self.assertEqual(
+            self.usable({"a": "use1-az1", "b": "use1-az3", "c": "use1-az2"}),
+            ("a", "c"),
+        )
+
+        with self.assertRaisesRegex(DeployError, "no subnet a Lambda function can use"):
+            self.usable({"b": "use1-az3"})
+
+    def test_the_limit_of_lambda_keeps_every_zone(self):
+        crowded = {f"a{i:02}": "use1-az1" for i in range(20)}
+
+        found = self.usable({**crowded, "z": "use1-az2"})
+
+        self.assertEqual(len(found), 16)
+        self.assertIn("z", found)
+
+    def test_a_refused_read_says_to_connect_again(self):
+        error = DeployError("not authorized to perform: ec2:DescribeSubnets")
+
+        with (
+            mock.patch.object(shell, "aws", side_effect=error),
+            self.assertRaisesRegex(DeployError, "press Connect AWS again"),
+        ):
+            network.usable(VPC, "us-east-1", None)
+
+
 class OriginTest(unittest.TestCase):
     def test_only_lambda_joins_a_vpc_and_neither_has_fixed_addresses(self):
         self.assertEqual(
@@ -162,6 +270,25 @@ class DeployTest(unittest.TestCase):
         (self.root / "samconfig.toml").write_text(SAMCONFIG)
         (self.root / "template.yaml").write_text(SERVERLESS)
         self.calls: list[list[str]] = []
+        self.outputs: dict[str, str] = {}
+
+    def answer(self, args: list[str]) -> dict:
+        if args[1:3] == ["ec2", "describe-subnets"]:
+            return {
+                "Subnets": [
+                    {"SubnetId": "subnet-1", "AvailabilityZoneId": "use1-az1"},
+                    {"SubnetId": "subnet-2", "AvailabilityZoneId": "use1-az2"},
+                ]
+            }
+
+        if args[1:3] == ["cloudformation", "describe-stacks"]:
+            outputs = [
+                {"OutputKey": k, "OutputValue": v} for k, v in self.outputs.items()
+            ]
+
+            return {"Stacks": [{"StackStatus": "UPDATE_COMPLETE", "Outputs": outputs}]}
+
+        return {}
 
     def run_tool(self, args, cwd=None, env=None):
         self.calls.append(list(args))
@@ -170,7 +297,14 @@ class DeployTest(unittest.TestCase):
             self.built.parent.mkdir(parents=True, exist_ok=True)
             self.built.write_text((self.root / "template.yaml").read_text())
 
-        return "{}"
+        if args[1:2] == ["deploy"]:
+            deployed = yaml_parse(self.built.read_text())
+            self.outputs = {
+                key: found["Value"]
+                for key, found in (deployed.get("Outputs") or {}).items()
+            }
+
+        return json.dumps(self.answer(args))
 
     def deploy(self, found: Network | None, variables: dict[str, str] | None = None):
         target = LambdaTarget()
@@ -197,11 +331,47 @@ class DeployTest(unittest.TestCase):
         self.assertIn("ApApiUrl", built["Parameters"])
         self.assertEqual((self.root / "template.yaml").read_text(), SERVERLESS)
 
-    def test_the_next_deploy_without_a_network_leaves_it(self):
+    def test_the_deploys_after_it_leave_and_keep_the_policy(self):
         self.deploy(VPC)
+
+        for _ in range(2):
+            self.deploy(None)
+            built = yaml_parse(self.built.read_text())
+            api = built["Resources"]["Api"]["Properties"]
+
+            self.assertNotIn("VpcConfig", api)
+            self.assertNotIn("Environment", api)
+            self.assertEqual(api["Policies"], [POLICY])
+            self.assertEqual(self.outputs, {network.JOINED: "Api"})
+
+    def test_a_function_that_never_joined_is_left_alone(self):
         self.deploy(None)
 
         self.assertEqual(self.built.read_text(), SERVERLESS)
+        self.assertFalse(any(call[1:2] == ["ec2"] for call in self.calls))
+
+    def test_joining_warns_about_the_internet(self):
+        with mock.patch.object(network, "emit") as logged:
+            self.deploy(VPC)
+
+        self.assertIn("loses outbound internet", logged.call_args.args[0])
+
+    def test_readiness_simulates_what_a_vpc_needs_only_with_a_network(self):
+        for found, simulated in ((VPC, True), (None, False)):
+            ctx = Context(
+                repo_root=self.root,
+                branch="develop",
+                next_version="1.2.0",
+                stage="dev",
+                network=found,
+            )
+            spec = LambdaTarget().spec(ctx)
+            wanted = statements_of(spec, "123456789012", "us-east-1")
+
+            with self.subTest(simulated):
+                self.assertEqual(
+                    (list(network.DEPLOYER_ACTIONS), ["*"]) in wanted, simulated
+                )
 
     def test_a_network_of_another_kind_is_not_joined(self):
         self.deploy(Network("other"))
@@ -212,6 +382,7 @@ class DeployTest(unittest.TestCase):
         for found, reason in (
             (Network("aws-vpc", "sa-east-1", ("subnet-1",), ("sg-1",)), "sa-east-1"),
             (Network("aws-vpc", "us-east-1"), "names no subnets"),
+            (replace(VPC, security_groups=tuple("123456")), "Lambda takes 5"),
         ):
             with self.subTest(reason), self.assertRaisesRegex(DeployError, reason):
                 self.deploy(found)
