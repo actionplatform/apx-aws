@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.12.5 — 2026-12-27
+
+### Bug Fixes
+- send project, app, scope and version for an identity token (#174) (#175)
+- **amplify:** keep artifacts inside the project root (#172) (#173)
+- trust only the platform secrets subject in the SSM connect template (#166) (#169)
+
 ## v1.12.4 — 2026-12-26
 
 ### Bug Fixes
