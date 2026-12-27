@@ -59,7 +59,7 @@ def refusal(text: str, token: str, role: str) -> str:
 
     return (
         f"{role} does not trust the token's sub {subject_of(token) or '(none)'}: "
-        "add the organization to the secrets connect stack's Organizations"
+        "run Connect AWS again from this organization"
     )
 
 
