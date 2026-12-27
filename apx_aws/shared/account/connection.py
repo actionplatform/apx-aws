@@ -9,8 +9,8 @@ from action_platform.abc import ConnectionCheck, Options
 from action_platform.core.exception import DeployError
 
 from apx_aws.shared.account.account import deploy_role_of
-from apx_aws.shared.account.session import AUDIENCE, claims, prefix_of
-from apx_aws.shared.account.sts import exchange
+from apx_aws.shared.account.session import AUDIENCE, claims, key_from, prefix_of
+from apx_aws.shared.account.sts import assumed, exchange
 from apx_aws.shared.runtime import shell
 
 SESSION = "action-platform-check"
@@ -47,7 +47,12 @@ def check(
     region = os.environ.get("AWS_REGION") or REGION
 
     try:
-        granted = exchange(token, role, SESSION, region)
+        role, granted = assumed(
+            role,
+            lambda: key_from(token),
+            lambda found: exchange(token, found, SESSION, region),
+        )
+        facts["role"] = role
         who = shell.aws(
             "sts",
             "get-caller-identity",

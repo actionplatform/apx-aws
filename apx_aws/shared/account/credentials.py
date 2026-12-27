@@ -11,8 +11,8 @@ from action_platform.remote.client import Remote
 from action_platform.remote.link import linked
 
 from apx_aws.shared.abc import Access, AccountSpec, Credentials
-from apx_aws.shared.account.session import AUDIENCE
-from apx_aws.shared.account.sts import exchange
+from apx_aws.shared.account.session import AUDIENCE, key_from
+from apx_aws.shared.account.sts import assumed, exchange
 from apx_aws.shared.runtime import shell
 
 
@@ -54,16 +54,18 @@ class ConnectedAccount(Credentials):
 
     def access(self, spec: AccountSpec) -> Access:
         assert spec.connected is not None
-        granted = assume_role(
-            self.ctx,
-            spec.connected.role,
-            spec.options.session_name,
-            spec.region,
+        connected = spec.connected
+        connected.role, granted = assumed(
+            connected.role,
+            lambda: key_from(token_for(self.ctx)),
+            lambda role: assume_role(
+                self.ctx, role, spec.options.session_name, spec.region
+            ),
         )
 
         return Access(
             env=with_region(shell.tool_env(granted), spec.region),
-            deploy_role=spec.connected.role,
+            deploy_role=connected.role,
         )
 
 
@@ -88,7 +90,12 @@ def credentials_for(ctx: Context, spec: AccountSpec) -> Credentials:
 def assume_role(
     ctx: Context, role_arn: str, session_name: str, region: str | None
 ) -> dict[str, str]:
-    """Temporary credentials for `role_arn` from an OIDC token: the platform's for a deploy it runs, the platform the CLI is logged in to otherwise."""
+    """Temporary credentials for `role_arn` from an OIDC token."""
+    return exchange(token_for(ctx), role_arn, session_name, region)
+
+
+def token_for(ctx: Context) -> str:
+    """The platform's token for a deploy it runs, one from the platform the CLI is logged in to otherwise."""
     token = ctx.identity_token(AUDIENCE)
 
     if token is None:
@@ -100,7 +107,7 @@ def assume_role(
                 "Deploy from the platform, or log in with `action-platform login`."
             ) from e
 
-    return exchange(token, role_arn, session_name, region)
+    return token
 
 
 def platform_token(ctx: Context) -> str:

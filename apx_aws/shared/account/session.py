@@ -7,6 +7,7 @@ import json
 
 from action_platform.core.context import Context
 
+from apx_aws.shared.naming.installation import key_of
 from apx_aws.shared.naming.labels import PREFIX_TAG
 
 AUDIENCE = "sts.amazonaws.com"
@@ -26,6 +27,11 @@ def prefix_of(token: str) -> str:
     tags = (claims(token).get(SESSION_TAGS) or {}).get("principal_tags") or {}
 
     return str((tags.get(PREFIX_TAG) or [""])[0])
+
+
+def key_from(token: str) -> str:
+    """The key of the installation that signed `token`; empty when it names no issuer."""
+    return key_of(str(claims(token).get("iss") or ""))
 
 
 def tagged_prefix(ctx: Context) -> str:

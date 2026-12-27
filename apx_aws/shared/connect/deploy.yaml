@@ -18,8 +18,14 @@ Parameters:
     Type: String
     Default: ""
     Description: An IAM OIDC provider for IssuerUrl that already exists in this account. Empty creates one.
+  Installation:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([0-9a-f]{12})?$"
+    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives, so several platforms share one account. Empty keeps the names of a stack made before it existed.
 
 Conditions:
+  Unkeyed: !Equals [!Ref Installation, ""]
   CreateProvider: !Equals [!Ref OidcProviderArn, ""]
   MoreOrganizations: !Not [!Equals [!Join ["", !Ref Organizations], ""]]
 
@@ -42,7 +48,7 @@ Resources:
   Boundary:
     Type: AWS::IAM::ManagedPolicy
     Properties:
-      ManagedPolicyName: ActionPlatformAppBoundary
+      ManagedPolicyName: !If [Unkeyed, ActionPlatformAppBoundary, !Sub "ActionPlatformAppBoundary-${Installation}"]
       Path: /action-platform/
       Description: Caps every execution role an app's stack creates, by the role's action-platform:prefix tag; edit to widen or narrow what apps may do.
       PolicyDocument:
@@ -90,7 +96,7 @@ Resources:
   DeployRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: ActionPlatformDeploy
+      RoleName: !If [Unkeyed, ActionPlatformDeploy, !Sub "ActionPlatformDeploy-${Installation}"]
       Path: /action-platform/
       Description: Assumed with the platform's OIDC token; scoped to one app by the session tag action-platform:prefix.
       MaxSessionDuration: 3600
@@ -296,7 +302,10 @@ Resources:
                 Action:
                   - iam:GetRole
                   - iam:SimulatePrincipalPolicy
-                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/ActionPlatformDeploy"
+                Resource: !If
+                  - Unkeyed
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/ActionPlatformDeploy"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/ActionPlatformDeploy-${Installation}"
               - Sid: SamBucketStack
                 Effect: Allow
                 Action: cloudformation:*
@@ -408,7 +417,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the deploy role's policy changes; update the stack when it is behind the plugin's
-    Value: "11"
+    Value: "12"
   DeployRoleArn:
     Description: Paste on the platform - Plugins, AWS Lambda, Configure, Deploy role ARN
     Value: !GetAtt DeployRole.Arn

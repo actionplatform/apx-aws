@@ -10,14 +10,15 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.shared.account.session import tagged_prefix
 from apx_aws.shared.naming.env import app_in
+from apx_aws.shared.naming.installation import key_in, suffixed
 from apx_aws.shared.naming.naming import AppRef, Prefix, prefix_for
 
 BOUNDARY = "policy/action-platform/ActionPlatformAppBoundary"
 
 
-@dataclass(frozen=True)
+@dataclass
 class Connected:
-    """The organization's connected account: the deploy role its connect stack made, and the app's prefix every resource is scoped by — the old `ap-<org>-<project>-<app>` for a stack made before, which keeps its name."""
+    """The organization's connected account: the deploy role its connect stack made (the installation's own once AWS refused the one named before), and the app's prefix every resource is scoped by — the old `ap-<org>-<project>-<app>` for a stack made before, which keeps its name."""
 
     role: str
     naming: Prefix
@@ -36,7 +37,8 @@ class Connected:
 
     @property
     def boundary(self) -> str:
-        return f"arn:aws:iam::{self.account}:{BOUNDARY}"
+        """The boundary the role's connect stack made with it."""
+        return f"arn:aws:iam::{self.account}:{suffixed(BOUNDARY, key_in(self.role))}"
 
     @property
     def role_path(self) -> str:

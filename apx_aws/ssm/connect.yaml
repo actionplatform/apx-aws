@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Action Platform secrets - lets the platform keep an organization's secrets in this account's SSM Parameter Store. The platform's OIDC tokens assume one role, limited to the /action-platform/* parameters. IAM only, no code, no AWS key.
+Description: Action Platform secrets - lets the platform keep an organization's secrets in this account's SSM Parameter Store. The platform's OIDC tokens assume one role, limited to the platform's own parameters, /action-platform-<key>/* (/action-platform/* for a stack made before). IAM only, no code, no AWS key.
 
 Parameters:
   IssuerUrl:
@@ -18,8 +18,14 @@ Parameters:
     Type: String
     Default: ""
     Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url, for example the one another Action Platform stack created). Empty creates one.
+  Installation:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([0-9a-f]{12})?$"
+    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives, so several platforms share one account. Empty keeps the names of a stack made before it existed.
 
 Conditions:
+  Unkeyed: !Equals [!Ref Installation, ""]
   CreateProvider: !Equals [!Ref OidcProviderArn, ""]
   MoreOrganizations: !Not [!Equals [!Join ["", !Ref Organizations], ""]]
 
@@ -40,9 +46,9 @@ Resources:
   SecretsRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: ActionPlatformSecrets
+      RoleName: !If [Unkeyed, ActionPlatformSecrets, !Sub "ActionPlatformSecrets-${Installation}"]
       Path: /action-platform/
-      Description: Assumed with the platform's OIDC token to read and write the organization's secrets under /action-platform/.
+      Description: Assumed with the platform's OIDC token to read and write the organization's secrets.
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument: !Sub
         - |
@@ -91,7 +97,10 @@ Resources:
                   - ssm:GetParametersByPath
                   - ssm:DeleteParameter
                   - ssm:AddTagsToResource
-                Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
+                Resource: !If
+                  - Unkeyed
+                  - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform/*"
+                  - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/action-platform-${Installation}/*"
               - Sid: DescribeParameters
                 Effect: Allow
                 Action: ssm:DescribeParameters
@@ -112,7 +121,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
-    Value: "4"
+    Value: "5"
   SecretsRoleArn:
     Description: The role the platform assumes; Connect, Secrets, AWS SSM Parameter Store takes this account's ID
     Value: !GetAtt SecretsRole.Arn

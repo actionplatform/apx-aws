@@ -6,7 +6,7 @@ AWS for Action Platform. One package, three plugins:
 |--------|----------|-------------|
 | `aws-lambda` | the `aws/lambda` deploy target (SAM) | `apx_aws.lambda_:AwsLambdaPlugin` |
 | `aws-amplify` | the `aws/amplify` deploy target (Amplify Hosting, one branch per scope) | `apx_aws.amplify:AwsAmplifyPlugin` |
-| `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under `/action-platform/`) | `apx_aws.ssm:SsmBackend` |
+| `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under the platform's own path) | `apx_aws.ssm:SsmBackend` |
 
 ## Install
 
@@ -24,10 +24,24 @@ Each plugin connects through a CloudFormation stack that you deploy once from AW
 
 | Stack | Template | Role | Used by |
 |-------|----------|------|---------|
-| `action-platform-connect` | `apx_aws/shared/connect/deploy.yaml` | `ActionPlatformDeploy` | `aws/lambda` and `aws/amplify` |
-| `action-platform-secrets` | `apx_aws/ssm/connect.yaml` | `ActionPlatformSecrets` | `aws-ssm` |
+| `action-platform-connect-<key>` | `apx_aws/shared/connect/deploy.yaml` | `ActionPlatformDeploy-<key>` | `aws/lambda` and `aws/amplify` |
+| `action-platform-secrets-<key>` | `apx_aws/ssm/connect.yaml` | `ActionPlatformSecrets-<key>` | `aws-ssm` |
 
-Both stacks deploy to `us-east-1` and trust the organizations already listed on the stack. An OIDC provider that another stack created for the same issuer is reused, since AWS allows one per URL.
+`<key>` is the first 12 hexadecimal characters of the SHA-256 of the platform's host (`printf %s platform.example.com | sha256sum | cut -c1-12`). The command computes it, so nobody types it.
+
+Both stacks deploy to `us-east-1` and trust the organizations already listed on the stack. An OIDC provider that another stack created for the same issuer is reused, since AWS allows one per URL. The command stops at the first step that fails.
+
+### Several platforms and organizations in one account
+
+- **Several organizations of one platform** share its stack: run the command once from each organization, and it keeps the ones the stack already trusts.
+- **Several platforms** each get their own stack, role, boundary (`ActionPlatformAppBoundary-<key>`) and OIDC provider. The command never updates a stack whose `IssuerUrl` is another platform's.
+- **A stack made before the names had a key** (`action-platform-connect`, `action-platform-secrets`) stays with the platform in its `IssuerUrl`: that platform's command updates it in place and keeps its names.
+
+The connection takes the account ID in every case. The plugin assumes the role without a key first and, when AWS refuses it, the one with the platform's key.
+
+Secrets live at `/action-platform-<key>/<app>/<scope>/<NAME>`, and the role of a platform reaches only that path. A stack made before keeps `/action-platform/<app>/<scope>/<NAME>` and its role reaches `/action-platform/*`, which does not include the paths with a key. Deleting such a stack and connecting again gives the platform the new path: set its secrets again.
+
+The names of the resources a deploy creates come from the organization and app slugs (`ap-<org>--<app>--<scope>`), not from the platform. Two platforms must not deploy an app with the same organization and app slugs to the same account and region.
 
 Without a deploy role, the plugins fall back to the AWS CLI credential chain (SSO, profile, instance role).
 
@@ -35,13 +49,13 @@ Running the connect command again updates the stack in place and keeps its organ
 
 ### Update an existing secrets stack
 
-The `ActionPlatformSecrets` role trusts only the subject `org:<slug>:platform:secrets` of each organization on the stack. A stack whose `TemplateVersion` output is below `4` still trusts every subject of those organizations.
+The secrets role trusts only the subject `org:<slug>:platform:secrets` of each organization on the stack. A stack whose `TemplateVersion` output is below `4` still trusts every subject of those organizations.
 
 Update in this order:
 
 1. Upgrade the platform to a version that signs the secrets backend's tokens with that subject (actionplatform/action-platform#2920) and serves this template. A stack updated before that refuses the platform.
 2. Open the AWS SSM Parameter Store connection under Secrets, copy its command and run it again in AWS CloudShell. The stack updates in place and keeps its organizations and OIDC provider.
-3. Check that the `TemplateVersion` output of the `action-platform-secrets` stack is `4`.
+3. Check that the `TemplateVersion` output of the `action-platform-secrets` stack is `4` or higher.
 
 ### Image functions
 

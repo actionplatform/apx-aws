@@ -63,8 +63,19 @@ class SsmBackend(SecretBackend):
 
         return self._store
 
+    def name_of(self, ref: SecretRef) -> str:
+        """The parameter of `ref`, refused before any call when Parameter Store cannot hold its name; the role that answers decides its root."""
+        paths.name_of(ref)
+
+        return paths.name_of(ref, self.root)
+
+    @property
+    def root(self) -> str:
+        self.role.client("ssm")
+
+        return paths.root_of(self.role.role)
+
     def put(self, ref: SecretRef, value: str) -> SecretMetadata:
-        name = paths.name_of(ref)
         size = len(value.encode("utf-8"))
 
         if size > self.config.limit:
@@ -73,12 +84,13 @@ class SsmBackend(SecretBackend):
                 f"{self.config.limit}: set the connection's tier to advanced for up to 8 KB"
             )
 
+        name = self.name_of(ref)
         version = self.store.put(name, value, paths.tags_of(ref))
 
         return SecretMetadata(ref, str(version) if version else "")
 
     def get(self, ref: SecretRef) -> str:
-        name = paths.name_of(ref)
+        name = self.name_of(ref)
         value = self.store.get(name)
 
         if value is None:
@@ -87,11 +99,11 @@ class SsmBackend(SecretBackend):
         return value
 
     def delete(self, ref: SecretRef) -> None:
-        name = paths.name_of(ref)
+        name = self.name_of(ref)
         self.store.delete(name)
 
     def list(self, app: str, scope: str) -> builtins.list[SecretMetadata]:
-        path = paths.prefix(app, scope)
+        path = paths.prefix(app, scope, self.root)
 
         return [
             metadata_of(paths.ref_of(str(found["Name"]), app, scope), found)
@@ -99,7 +111,7 @@ class SsmBackend(SecretBackend):
         ]
 
     def metadata(self, ref: SecretRef) -> SecretMetadata | None:
-        name = paths.name_of(ref)
+        name = self.name_of(ref)
         found = self.store.describe(name)
 
         return None if found is None else metadata_of(ref, found)
