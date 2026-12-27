@@ -538,5 +538,5 @@ class PackagingTest(unittest.TestCase):
         with mock.patch.dict("sys.modules", {"boto3": None}):
             backend = SsmBackend(SETTINGS, token)
 
-            with self.assertRaisesRegex(AwsUnavailable, r"action-platform\[aws\]"):
+            with self.assertRaisesRegex(AwsUnavailable, "pip install apx-aws"):
                 backend.get(REF)

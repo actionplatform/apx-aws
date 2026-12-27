@@ -8,7 +8,7 @@ import re
 LENGTH = 12
 CONNECT_ROLE = re.compile(r":role/action-platform/ActionPlatform(?:Deploy|Secrets)$")
 OWN_ROLE = re.compile(
-    rf":role/action-platform/ActionPlatform(?:Deploy|Secrets)-([0-9a-f]{{{LENGTH}}})$"
+    rf":role/action-platform/ActionPlatform(?:Deploy|Secrets|SecretsManager)-([0-9a-f]{{{LENGTH}}})$"
 )
 
 

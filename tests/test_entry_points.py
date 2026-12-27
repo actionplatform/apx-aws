@@ -8,6 +8,7 @@ from apx_aws.amplify.deploy.target import AmplifyTarget
 from apx_aws.lambda_ import AwsLambdaPlugin
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.rds import RdsProvider
+from apx_aws.secrets_manager import SecretsManagerBackend
 from apx_aws.ssm import SsmBackend
 
 EXPECTED = {
@@ -19,7 +20,10 @@ EXPECTED = {
         "aws/lambda": LambdaTarget,
         "aws/amplify": AmplifyTarget,
     },
-    "action_platform.secret_backend": {"aws-ssm": SsmBackend},
+    "action_platform.secret_backend": {
+        "aws-ssm": SsmBackend,
+        "aws-secrets-manager": SecretsManagerBackend,
+    },
     "action_platform.database_provider": {"aws-rds": RdsProvider},
 }
 
@@ -34,4 +38,5 @@ class EntryPointsTest(unittest.TestCase):
                     self.assertIs(found[name].load(), cls)
 
     def test_the_secrets_connect_template_ships_with_the_package(self):
-        self.assertTrue(SsmBackend.connect_template.is_file())
+        for backend in (SsmBackend, SecretsManagerBackend):
+            self.assertTrue(backend.connect_template.is_file())

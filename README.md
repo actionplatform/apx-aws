@@ -1,12 +1,13 @@
 # apx-aws
 
-AWS for Action Platform. One package, four plugins:
+AWS for Action Platform. One package, five plugins:
 
 | Plugin | Provides | Entry point |
 |--------|----------|-------------|
 | `aws-lambda` | the `aws/lambda` deploy target (SAM) | `apx_aws.lambda_:AwsLambdaPlugin` |
 | `aws-amplify` | the `aws/amplify` deploy target (Amplify Hosting, one branch per scope) | `apx_aws.amplify:AwsAmplifyPlugin` |
 | `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under the platform's own path) | `apx_aws.ssm:SsmBackend` |
+| `aws-secrets-manager` | the `aws-secrets-manager` secrets backend (AWS Secrets Manager, under the platform's own path) | `apx_aws.secrets_manager:SecretsManagerBackend` |
 | `aws-rds` | the `aws-rds` database provider (one Amazon RDS for PostgreSQL instance per app and scope) | `apx_aws.rds:RdsProvider` |
 
 ## Install
@@ -15,6 +16,7 @@ AWS for Action Platform. One package, four plugins:
 action-platform plugin install aws-lambda
 action-platform plugin install aws-amplify
 action-platform plugin install aws-ssm
+action-platform plugin install aws-secrets-manager
 action-platform plugin install aws-rds
 ```
 
@@ -28,6 +30,7 @@ Each plugin connects through a CloudFormation stack that you deploy once from AW
 |-------|----------|------|---------|
 | `action-platform-connect-<key>` | `apx_aws/shared/connect/deploy.yaml` | `ActionPlatformDeploy-<key>` | `aws/lambda` and `aws/amplify` |
 | `action-platform-secrets-<key>` | `apx_aws/ssm/connect.yaml` | `ActionPlatformSecrets-<key>` | `aws-ssm` |
+| `action-platform-secrets-manager-<key>` | `apx_aws/secrets_manager/connect.yaml` | `ActionPlatformSecretsManager-<key>` | `aws-secrets-manager` |
 | `action-platform-databases-<key>` | `apx_aws/rds/connect.yaml` | `ActionPlatformDatabases-<key>` | `aws-rds` |
 
 `<key>` is the first 12 hexadecimal characters of the SHA-256 of the platform's host (`printf %s platform.example.com | sha256sum | cut -c1-12`). The command computes it, so nobody types it.
@@ -59,6 +62,19 @@ Update in this order:
 1. Upgrade the platform to a version that signs the secrets backend's tokens with that subject (actionplatform/action-platform#2920) and serves this template. A stack updated before that refuses the platform.
 2. Open the AWS SSM Parameter Store connection under Secrets, copy its command and run it again in AWS CloudShell. The stack updates in place and keeps its organizations and OIDC provider.
 3. Check that the `TemplateVersion` output of the `action-platform-secrets` stack is `4` or higher.
+
+### Secrets on aws-secrets-manager
+
+Each value is one secret named `action-platform-<key>/<app>/<scope>/<NAME>`, up to 64 KB, encrypted with the account's `aws/secretsmanager` key. The connection takes the account ID; `region` defaults to `us-east-1`. AWS bills each secret per month.
+
+Deleting a value schedules the secret for deletion with a 30 day recovery window. Writing the same name within the window restores the secret and writes the new value; the previous version stays in AWS as `AWSPREVIOUS`. The connection test creates one secret under `_check/` and deletes it at once.
+
+The `ActionPlatformSecretsManager-<key>` role reaches only `action-platform-<key>/*`:
+
+| Action | Limit |
+|--------|-------|
+| `secretsmanager:CreateSecret`, `GetSecretValue`, `PutSecretValue`, `DescribeSecret`, `DeleteSecret`, `RestoreSecret`, `TagResource` | the path above; deleting without a recovery window only under `_check/` |
+| `secretsmanager:ListSecrets` | names and metadata of every secret, since AWS does not scope this action |
 
 ### Image functions
 
@@ -140,16 +156,17 @@ The `ActionPlatformDatabases-<key>` role reaches only instances and snapshots na
 
 ```
 apx_aws/
-  shared/    account/ (connect, sessions, STS), naming/ (names, labels, ARNs), runtime/ (shell, files, health)
+  shared/    account/ (connect, sessions, STS), secrets/ (assumed role, layout, check), naming/ (names, labels, ARNs), runtime/ (shell, files, health)
   lambda_/   deploy/ (target, SAM build), checks/, observe/, tools/ (CLI and MCP), overlays
   amplify/   deploy/ (target, buildspec, hosting), checks/
   ssm/       aws-ssm backend, store, paths, connect stack
+  secrets_manager/ aws-secrets-manager backend, store, connect stack
   rds/       aws-rds provider, instances, naming, check, connect stack
 ```
 
 `import-linter` enforces two rules (see `[tool.importlinter]` in `pyproject.toml`):
 
-- The services `lambda_`, `amplify`, `ssm` and `rds` are independent: none imports another.
+- The services `lambda_`, `amplify`, `ssm`, `secrets_manager` and `rds` are independent: none imports another.
 - `shared` knows no service: it imports none of them.
 
 ## Runtime token on aws/lambda
