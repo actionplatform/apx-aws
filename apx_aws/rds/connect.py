@@ -44,12 +44,12 @@ PRIVATE_OPTIONS = (
         "subnet_group",
         "DB subnet group",
         "text",
-        help="An existing DB subnet group in the VPC the app runs in.",
+        help="An existing DB subnet group. Empty takes the default VPC of the region.",
     ),
     Option(
         "security_groups",
         "Security groups",
         "text",
-        help="Existing security group ids, comma separated, that let the app in on port 5432. Their rules are never changed.",
+        help="Existing security group ids, comma separated. A Lambda function is put in the same groups, so one of them must let its own members in on port 5432; their rules are never changed. Empty creates a group for this database.",
     ),
 )

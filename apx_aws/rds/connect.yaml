@@ -87,7 +87,7 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: CreatePrivateEncrypted
+              - Sid: CreateEncrypted
                 Effect: Allow
                 Action: rds:CreateDBInstance
                 Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:ap-${Installation}-${OrganizationHash}-*"
@@ -98,7 +98,6 @@ Resources:
                     aws:RequestTag/action-platform:organization: !Ref Organization
                   Bool:
                     rds:StorageEncrypted: "true"
-                    rds:PubliclyAccessible: "false"
               - Sid: CreateWithDefaultGroups
                 Effect: Allow
                 Action: rds:CreateDBInstance
@@ -160,12 +159,46 @@ Resources:
                 Effect: Allow
                 Action: rds:CreateDBSnapshot
                 Resource: !Sub "arn:${AWS::Partition}:rds:*:${AWS::AccountId}:snapshot:ap-${Installation}-*"
-              - Sid: CheckNetwork
+              - Sid: ReadNetwork
                 Effect: Allow
                 Action:
                   - rds:DescribeDBSubnetGroups
                   - ec2:DescribeSecurityGroups
+                  - ec2:DescribeVpcs
                 Resource: "*"
+              - Sid: CreateOwnGroups
+                Effect: Allow
+                Action: ec2:CreateSecurityGroup
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:security-group/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/action-platform:managed-by: action-platform
+                    aws:RequestTag/action-platform:organization: !Ref Organization
+                  StringLike:
+                    aws:RequestTag/Name: !Sub "ap-${Installation}-${OrganizationHash}-*"
+              - Sid: CreateGroupsInAnyVpc
+                Effect: Allow
+                Action: ec2:CreateSecurityGroup
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:vpc/*"
+              - Sid: TagGroupsAsTheyAreCreated
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:security-group/*"
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: CreateSecurityGroup
+              - Sid: OwnGroups
+                Effect: Allow
+                Action:
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:DeleteSecurityGroup
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:security-group/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/action-platform:managed-by: action-platform
+                    aws:ResourceTag/action-platform:organization: !Ref Organization
+                  StringLike:
+                    aws:ResourceTag/Name: !Sub "ap-${Installation}-${OrganizationHash}-*"
               - Sid: RdsServiceRole
                 Effect: Allow
                 Action: iam:CreateServiceLinkedRole
@@ -177,7 +210,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the role's policy changes; update the stack when it is behind the plugin's
-    Value: "2"
+    Value: "3"
   DatabasesRoleArn:
     Description: The role the platform assumes; the connection takes this account's ID
     Value: !GetAtt DatabasesRole.Arn

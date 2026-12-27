@@ -20,7 +20,7 @@ action-platform plugin install aws-secrets-manager
 action-platform plugin install aws-rds
 ```
 
-Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and `action-platform>=0.112.0`. The AWS CLI, SAM CLI and boto3 install with the package.
+Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and `action-platform>=0.116.0`. The AWS CLI, SAM CLI and boto3 install with the package.
 
 ## Connect an AWS account
 
@@ -63,6 +63,13 @@ The stacks deploy to `us-east-1`. An OIDC provider that another stack created fo
 A stack made before (`action-platform-connect`, `action-platform-secrets`, `action-platform-databases`, with or without `-<key>`) is never updated or removed by the new command. The plugin asks for the organization's own role first and, when AWS refuses it, the older one. Until **Connect AWS** runs again everything works as it did.
 
 Run **Connect AWS** again for each connection, once per organization: AWS Lambda, AWS Amplify (its own stack now, even for the same account), AWS SSM Parameter Store and Amazon RDS.
+
+Two connections need it for the databases of `aws-rds`, even when their stack is already the organization's own (the command then updates it in place):
+
+| Connection | `TemplateVersion` | Needed for | Works without it |
+|------------|-------------------|------------|------------------|
+| Amazon RDS | `3` | new public databases, and new private ones without `security_groups` given | databases that exist, and new private ones with `security_groups` |
+| AWS Lambda | `14` | a function that joins the VPC of a private database created from 1.17.0 on | every other deploy, one of an app with an older private database included |
 
 - **Secrets in Parameter Store** are not moved. A value written before is read from its old path with the older role until it is written again. Keep the old secrets stack until every secret has been written again.
 - **Databases** are not renamed. The new role reaches an existing instance through its `action-platform:organization` tag.
@@ -129,23 +136,49 @@ The connection asks for `account` alone, the account ID the connect command prin
 |--------|---------|--------|
 | `region` | `us-east-1` | Where the instance is created. |
 | `instance_class` | `db.t4g.micro` | The size of the instance. |
-| `subnet_group` | the default VPC | An existing DB subnet group, in the VPC the app runs in. |
-| `security_groups` | the VPC's default group | Existing security group ids, comma separated. |
+| `subnet_group` | the default VPC | Private databases only. An existing DB subnet group. |
+| `security_groups` | a group of the database's own | Private databases only. Existing security group ids, comma separated. |
 
-A connection made before 1.15.0 may still hold these values. They are used where a database has none of its own.
+A connection made before 1.15.0 may still hold these values. They are used where a database has none of its own; a public database ignores the subnet group and the security groups. While the connection names either of them and every app can join a VPC, a new database is private by default.
 
-What an instance is created with: 20 GB of encrypted `gp3` storage, deletion protection, no public address, and RDS's default backups (one day). The database user is the instance's master user. PostgreSQL 15 or later is required, because RDS then refuses connections without TLS by default; `DATABASE_URL` carries `sslmode=require`.
+What an instance is created with: 20 GB of encrypted `gp3` storage, deletion protection, and RDS's default backups (one day). The database user is the instance's master user. PostgreSQL 15 or later is required, because RDS then refuses connections without TLS by default; `DATABASE_URL` carries `sslmode=require`.
 
 An instance that exists is never modified or created again. Size, storage, backups and versions are changed in AWS. An instance that was deleted outside the platform reads as an error and is not replaced by an empty one.
 
-Deleting a database turns deletion protection off, takes the final snapshot `<instance>-final-<UTC time>` and deletes the instance. If RDS refuses, protection is turned on again. The snapshot stays in the account, and is billed, until someone deletes it. An instance RDS cannot snapshot (`failed`, `incompatible-network`, `incompatible-restore`) is not deleted.
+Deleting a database turns deletion protection off, takes the final snapshot `<instance>-final-<UTC time>` and deletes the instance. If RDS refuses, protection is turned on again. The snapshot stays in the account, and is billed, until someone deletes it. The security group the database had of its own is deleted too. An instance RDS cannot snapshot (`failed`, `incompatible-network`, `incompatible-restore`) is not deleted.
 
-### Reach the database from an app
+### Public and private databases
 
-The provider never creates or changes a security group, a subnet or a route, and the instance has no public address. The app needs:
+| | Public (the default) | Private |
+|---|---|---|
+| Address | public, in the default VPC of the region, which must exist | only inside its VPC: the one of `subnet_group`, else the default VPC |
+| Security group | one of its own: TCP 5432 from the app's fixed addresses, or **from any address** (`0.0.0.0/0` and `::/0`) when the app has none | the `security_groups` given, else one of its own that lets its members in on TCP 5432 |
+| Reached from | anywhere the group allows | an `aws/lambda` app: the deploy puts its functions in the VPC of a database created from 1.17.0 on |
 
-- an address in the instance's VPC, or a route to it (VPC peering, transit gateway or VPN). A Lambda function needs a `VpcConfig` with subnets in that VPC; an app on another cloud or on a server outside AWS needs a VPN
-- a rule in one of the `security_groups` that lets the app's security group or private range in on TCP port 5432. The VPC's default group lets in only members of that same group
+Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. The addresses are read once, when the database is created: a change of the app's addresses afterwards does not change the group.
+
+The group of a database is named after its instance and tagged like it. The provider never changes a security group or a rule it did not create, and creates no subnet, route or NAT gateway. When something still uses the group while the database is deleted, the database goes, the group stays and the platform says so: delete the database again once nothing uses it. A Lambda function keeps using the group until neither it nor any of its published versions is in the VPC, and AWS then takes up to 20 minutes to let go.
+
+### Functions in the VPC of a private database
+
+A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. The platform hands the network only for databases created from 1.17.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any. It hands none to a target it does not deploy itself: an app deployed by a CI run does not join, so give it a public database or declare the `VpcConfig` in its template.
+
+- A function in a VPC has no outbound internet unless its subnets route through a NAT gateway, which the platform does not create. The deploy logs a warning.
+- The functions take the subnets of the instance, 16 at most and spread over their zones, without the ones in `use1-az3`, which AWS says not to use with Lambda, and its security groups, 5 at most. With `security_groups` of your own, one of them must let its own members in on TCP 5432, as the VPC's default group does.
+- SAM gives the role it creates the `AWSLambdaVPCAccessExecutionRole` policy, and the deploy adds it to a role the template creates and the function names with `!GetAtt`. A role from outside the template needs it beforehand.
+- A function with `AutoPublishAlias` also gets the variable `AP_NETWORK`, a digest of the network, so that joining, changing or leaving it publishes the version the alias serves.
+- A later deploy without the network takes the functions out of the VPC. Their role keeps the policy, because Lambda deletes its network interfaces with that role after the function left. The stack output `ActionPlatformVpcFunctions` names the functions that are or were in a VPC.
+- Rolling the `live` alias back to a version from before the join runs that version outside the VPC, where it does not reach the database.
+- Functions of a nested application do not join. A Lambda@Edge function cannot be in a VPC and is not recognized: keep it in a stack of its own.
+
+### TLS and the certificate
+
+`DATABASE_URL` carries `sslmode=require`: the connection is encrypted and the server's certificate is not verified by libpq, psycopg, asyncpg, pgx, postgres.js and Prisma's own engine, which connect as they are.
+
+Node's `pg` verifies the certificate with `sslmode=require`, and so does what connects through `pg`. An `ssl` object next to a `connectionString` that carries `sslmode` is dropped, so use one of these:
+
+- Verify it, with the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) in the app: add `sslrootcert=<path to the bundle>` to the URL, start Node with `NODE_EXTRA_CA_CERTS=<path to the bundle>`, or remove `sslmode` from the URL and pass `ssl: { ca }`.
+- Encrypt without verifying, as libpq does: `uselibpqcompat=true&sslmode=require` in the URL.
 
 ### IAM
 
@@ -153,10 +186,12 @@ The `rds-database` role writes only instances and snapshots named `ap-<key>-<org
 
 | Action | Limit |
 |--------|-------|
-| `rds:CreateDBInstance` | PostgreSQL, encrypted, not publicly accessible, tagged as managed by the platform, with RDS's default parameter and option groups |
+| `rds:CreateDBInstance` | PostgreSQL, encrypted, tagged as managed by the platform, with RDS's default parameter and option groups |
 | `rds:DescribeDBInstances`, `rds:AddTagsToResource`, `rds:CreateDBSnapshot` | the names above |
-| `rds:ModifyDBInstance`, `rds:DeleteDBInstance` | the names above, tagged as managed by the platform; modify only switches deletion protection |
-| `rds:DescribeDBSubnetGroups`, `ec2:DescribeSecurityGroups` | read only, for the connection check |
+| `rds:ModifyDBInstance`, `rds:DeleteDBInstance` | the names above, tagged as managed by the platform; modify only switches deletion protection and, around a deletion, the security groups |
+| `rds:DescribeDBSubnetGroups`, `ec2:DescribeSecurityGroups`, `ec2:DescribeVpcs` | read only |
+| `ec2:CreateSecurityGroup`, `ec2:CreateTags` | named `ap-<key>-<org hash>-*` and tagged as managed by the platform for the organization; tags only as the group is created |
+| `ec2:AuthorizeSecurityGroupIngress`, `ec2:DeleteSecurityGroup` | the groups with that name and those tags |
 | `iam:CreateServiceLinkedRole` | `AWSServiceRoleForRDS`, which the first instance of an account needs |
 
 ## Layout
@@ -168,7 +203,7 @@ apx_aws/
   amplify/   deploy/ (target, buildspec, hosting), checks/
   ssm/       aws-ssm backend, store, paths, connect stack
   secrets_manager/ aws-secrets-manager backend, store, connect stack
-  rds/       aws-rds provider, instances, naming, check, connect stack
+  rds/       aws-rds provider, instances, security groups, network, naming, check, connect stack
 ```
 
 `import-linter` enforces two rules (see `[tool.importlinter]` in `pyproject.toml`):

@@ -19,7 +19,7 @@ DEFAULT_CLASS = "db.t4g.micro"
 
 @dataclass(frozen=True)
 class RdsSettings:
-    """`subnet_group` and `security_groups` are empty for the default VPC and its default security group."""
+    """`subnet_group` is empty for the default VPC and `security_groups` for a group the database gets of its own."""
 
     account: str
     region: str = DEFAULT_REGION
