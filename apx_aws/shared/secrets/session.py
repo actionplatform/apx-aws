@@ -15,6 +15,7 @@ from apx_aws.shared.naming.installation import own_role
 SESSION_NAME = "action-platform-secrets"
 DURATION = 3600
 MakeClient = Callable[..., Any]
+Roles = Callable[[str], tuple[str, ...]]
 
 
 class RoleSettings(Protocol):
@@ -30,7 +31,11 @@ class AwsUnavailable(SecretBackendError):
 
 
 class RoleRefused(SecretBackendError):
-    """STS refused to assume the connection's role with the platform's token."""
+    """STS refused to assume the connection's role with the platform's token; `denied` says the role does not trust it."""
+
+    def __init__(self, message: str, denied: bool = False) -> None:
+        super().__init__(message)
+        self.denied = denied
 
 
 def boto3_client(service: str, **kwargs: Any) -> Any:
@@ -58,19 +63,32 @@ def refusal(text: str, token: str, role: str) -> str:
     )
 
 
+def legacy_roles(role: str) -> Roles:
+    """`role`, then the one this platform's stack made before has in the same account."""
+
+    def roles(token: str) -> tuple[str, ...]:
+        own = own_role(role, key_from(token))
+
+        return (role, own) if own else (role,)
+
+    return roles
+
+
 class AssumedRole:
-    """`role` is the one that answered: the settings' own, else, once AWS refused it, the one this installation's connect stack made in the same account."""
+    """`role` is the one that answered: the first of `roles` for the platform's token that AWS let it assume."""
 
     def __init__(
         self,
         settings: RoleSettings,
         identity: Identity | None,
         make: MakeClient = boto3_client,
+        roles: Roles | None = None,
     ) -> None:
         self.settings = settings
         self.identity = identity
         self.make = make
         self.role = settings.role
+        self.roles = roles or legacy_roles(settings.role)
         self._clients: dict[str, Any] = {}
 
     def token(self) -> str:
@@ -85,25 +103,31 @@ class AssumedRole:
     def credentials(self) -> dict[str, str]:
         token = self.token()
         sts = self.make("sts", region_name=self.settings.region)
+        roles = self.roles(token)
 
-        try:
-            return self._assume(sts, self.role, token)
-        except (BotoCoreError, ClientError) as e:
-            own = own_role(self.role, key_from(token)) if refused(str(e)) else ""
+        for index, role in enumerate(roles):
+            try:
+                found = self._assume(sts, role, token)
+            except (BotoCoreError, ClientError) as e:
+                if refused(str(e)) and index + 1 < len(roles):
+                    continue
 
-            if not own:
-                raise RoleRefused(refusal(str(e), token, self.role)) from e
+                raise self._refusal(str(e), token, roles[: index + 1]) from e
 
-        try:
-            found = self._assume(sts, own, token)
-        except (BotoCoreError, ClientError) as e:
-            tried = f"{self.role} (or {own})" if refused(str(e)) else own
+            self.role = role
 
-            raise RoleRefused(refusal(str(e), token, tried)) from e
+            return found
 
-        self.role = own
+        raise RoleRefused("the connection names no role to assume")
 
-        return found
+    def _refusal(self, text: str, token: str, asked: tuple[str, ...]) -> RoleRefused:
+        denial = refused(text)
+        tried = asked[-1]
+
+        if denial and len(asked) > 1:
+            tried = f"{asked[0]} (or {', '.join(asked[1:])})"
+
+        return RoleRefused(refusal(text, token, tried), denial)
 
     def _assume(self, sts: Any, role: str, token: str) -> dict[str, str]:
         answer = sts.assume_role_with_web_identity(

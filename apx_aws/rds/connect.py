@@ -6,8 +6,8 @@ from action_platform.abc.plugin import Option
 
 from apx_aws.rds.settings import DEFAULT_CLASS, DEFAULT_REGION
 from apx_aws.shared.account.connect import CLOUDSHELL, released, stack_command
+from apx_aws.shared.naming.grants import RDS
 
-STACK = "action-platform-databases"
 TEMPLATE = "rds/connect.yaml"
 
 
@@ -20,7 +20,7 @@ OPTIONS = (
         required=True,
         action_label="Connect AWS",
         action_url=CLOUDSHELL,
-        action_copy=stack_command(released(TEMPLATE), "ap-databases.yaml", STACK),
+        action_copy=stack_command(released(TEMPLATE), "ap-databases.yaml", RDS),
     ),
 )
 DATABASE_OPTIONS = (

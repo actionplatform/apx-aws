@@ -12,6 +12,19 @@ OWN_ROLE = re.compile(
 )
 
 
+LEGACY_ROLE = re.compile(
+    r"arn:aws:iam::(\d{12}):role/action-platform/"
+    r"ActionPlatform(?:Deploy|Secrets|SecretsManager)(?:-[0-9a-f]{12})?"
+)
+
+
+def account_behind(role: str) -> str:
+    """The account of a role named after a connect stack that had one role for every organization; empty for any other role."""
+    found = LEGACY_ROLE.fullmatch(role)
+
+    return found.group(1) if found else ""
+
+
 def key_of(issuer: str) -> str:
     """The first 12 hexadecimal characters of the SHA-256 of the issuer without its scheme, lowercase, as the connect command computes it; empty without an issuer."""
     host = issuer.strip().rstrip("/").removeprefix("https://").lower()

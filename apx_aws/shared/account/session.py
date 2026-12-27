@@ -7,6 +7,7 @@ import json
 
 from action_platform.core.context import Context
 
+from apx_aws.shared.naming.grants import ORGANIZATION, Grant, Service
 from apx_aws.shared.naming.installation import key_of
 from apx_aws.shared.naming.labels import PREFIX_TAG
 
@@ -32,6 +33,23 @@ def prefix_of(token: str) -> str:
 def key_from(token: str) -> str:
     """The key of the installation that signed `token`; empty when it names no issuer."""
     return key_of(str(claims(token).get("iss") or ""))
+
+
+def organization_of(token: str) -> str:
+    """The organization the token's subject names; empty when it names none."""
+    parts = str(claims(token).get("sub") or "").split(":")
+
+    if len(parts) < 2 or parts[0] != "org" or not ORGANIZATION.fullmatch(parts[1]):
+        return ""
+
+    return parts[1]
+
+
+def grant_of(service: Service, token: str) -> Grant | None:
+    """The grant `token` asks for on `service`; None when it names no platform or organization."""
+    key, organization = key_from(token), organization_of(token)
+
+    return Grant(service, key, organization) if key and organization else None
 
 
 def tagged_prefix(ctx: Context) -> str:
