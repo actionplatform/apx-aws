@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +20,7 @@ from action_platform.runtime.logging import emit
 
 MODULES = {"aws": "awscli", "sam": "samcli"}
 STREAMED = ("sam", "ap-build")
+SAM_CONFIG_DIR = "__SAM_CLI_APP_DIR"
 
 
 def require(tool: str, hint: str) -> list[str]:
@@ -39,12 +43,47 @@ def tool_env(granted: dict[str, str] | None = None) -> dict[str, str]:
     return {**base_env(), **machine_env(), **(granted or {})}
 
 
-def module_env(env: dict[str, str] | None) -> dict[str, str]:
-    """The child's environment: the caller's, or `tool_env()`, with SAM's telemetry off."""
-    if env is None:
-        return {**tool_env(), "SAM_CLI_TELEMETRY": "0"}
+def usable_config(folder: Path) -> bool:
+    """Whether SAM can keep its global config in `folder`."""
+    if not os.path.exists(folder):
+        return os.access(folder.parent, os.W_OK | os.X_OK)
 
-    return {"SAM_CLI_TELEMETRY": "0", **env}
+    if not os.access(folder, os.R_OK | os.W_OK | os.X_OK):
+        return False
+
+    config = folder / "metadata.json"
+
+    return not config.exists() or os.access(config, os.R_OK | os.W_OK)
+
+
+@functools.cache
+def private_config() -> str:
+    """A config directory of this process alone, made once."""
+    return tempfile.mkdtemp(prefix="apx-sam-config-")
+
+
+def sam_config(env: dict[str, str]) -> dict[str, str]:
+    """What to add to `env` so SAM has a config directory it can use: nothing when the caller set one or `~/.aws-sam` works."""
+    if env.get(SAM_CONFIG_DIR):
+        return {}
+
+    home = Path(env.get("HOME") or Path.home())
+
+    if usable_config(home / ".aws-sam"):
+        return {}
+
+    return {SAM_CONFIG_DIR: private_config()}
+
+
+def module_env(env: dict[str, str] | None) -> dict[str, str]:
+    """The child's environment: the caller's, or `tool_env()`, with SAM's telemetry off and a config directory it can write."""
+    child = tool_env() if env is None else env
+    child = {**child, **sam_config(child)}
+
+    if env is None:
+        return {**child, "SAM_CLI_TELEMETRY": "0"}
+
+    return {"SAM_CLI_TELEMETRY": "0", **child}
 
 
 def run(
