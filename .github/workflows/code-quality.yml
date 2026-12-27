@@ -10,8 +10,8 @@ jobs:
     if: ${{ !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'chore/sync-master') && github.head_ref != 'develop' && !(github.event_name == 'push' && github.ref == 'refs/heads/master') && !startsWith(github.event.head_commit.message, 'chore(release)') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
@@ -27,8 +27,8 @@ jobs:
       matrix:
         language: [python, node, go, java, kotlin, php, rust, csharp]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install cookiecutter cfn-lint
@@ -56,15 +56,15 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: actionplatform/templates
           path: templates
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
       - run: pip install -e ".[dev]" cookiecutter poetry poetry-plugin-export "ap-build @ git+https://github.com/actionplatform/images-base@v0.5.0"
