@@ -5,27 +5,22 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from apx_aws.shared.secrets import check
-from apx_aws.ssm.paths import ROOT, root_of
-from apx_aws.ssm.session import AssumedRole
+from apx_aws.ssm.places import Places
 from apx_aws.ssm.store import ParameterStore
-
-
-def probe_name(root: str = ROOT) -> str:
-    return check.probe_in(root)
 
 
 class ConnectionCheck(check.ConnectionCheck):
     def __init__(
-        self,
-        role: AssumedRole,
-        tier: str,
-        name: Callable[[str], str] = probe_name,
+        self, places: Places, name: Callable[[str], str] = check.probe_in
     ) -> None:
-        super().__init__(role, name)
-        self.tier = tier
+        super().__init__(places.legacy, name)
+        self.places = places
 
     def open(self) -> ParameterStore:
-        return ParameterStore(self.role.client("ssm"), self.tier)
+        place = self.places.primary
+        self.role = place.role
+
+        return place.store
 
     def root(self) -> str:
-        return root_of(self.role.role)
+        return self.places.primary.root

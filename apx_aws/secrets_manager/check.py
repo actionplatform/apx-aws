@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from apx_aws.secrets_manager.names import LAYOUT
 from apx_aws.secrets_manager.store import SecretStore
 from apx_aws.shared.secrets import check
 from apx_aws.shared.secrets.session import AssumedRole
@@ -12,15 +11,19 @@ from apx_aws.shared.secrets.session import AssumedRole
 
 class ConnectionCheck(check.ConnectionCheck):
     def __init__(
-        self, role: AssumedRole, name: Callable[[str], str] = check.probe_in
+        self,
+        role: AssumedRole,
+        place: Callable[[], str],
+        name: Callable[[str], str] = check.probe_in,
     ) -> None:
         super().__init__(role, name)
+        self.place = place
 
     def open(self) -> SecretStore:
         return SecretStore(self.role.client("secretsmanager"))
 
     def root(self) -> str:
-        return LAYOUT.root_of(self.role.role)
+        return self.place()
 
     def remove(self, store: check.Store, name: str) -> None:
         assert isinstance(store, SecretStore)

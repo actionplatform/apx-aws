@@ -13,13 +13,15 @@ from botocore.stub import Stubber
 
 from apx_aws.secrets_manager import CONNECT_TEMPLATE, SecretsManagerBackend
 from apx_aws.secrets_manager.settings import SecretsManagerSettings
+from apx_aws.shared.naming.grants import SECRETS_MANAGER, Grant
 from apx_aws.shared.naming.installation import key_of
 
 ISSUER = "https://platform.example.com"
 KEY = key_of(ISSUER)
 ACCOUNT = "123456789012"
-ROLE = f"arn:aws:iam::{ACCOUNT}:role/action-platform/ActionPlatformSecretsManager-{KEY}"
-ROOT = f"action-platform-{KEY}"
+GRANT = Grant(SECRETS_MANAGER, KEY, "acme")
+ROLE = GRANT.arn(ACCOUNT)
+ROOT = f"ap-{KEY}/acme/secretsmanager"
 REF = SecretRef("app1", "prod", "DB_URL")
 NAME = f"{ROOT}/app1/prod/DB_URL"
 VERSION = "11111111-2222-3333-4444-555555555555"
@@ -275,12 +277,12 @@ class CheckTest(Case):
 
 
 class InputTest(Case):
-    def test_a_custom_role_keeps_its_name_and_the_unkeyed_root(self):
+    def test_a_custom_role_is_the_one_asked_and_stays_under_the_organization(self):
         role = "arn:aws:iam::123456789012:role/mine"
         self.clients.assumes(role)
         backend = SecretsManagerBackend({"role": role}, token, self.clients.make)
 
-        self.assertEqual(backend.name_of(REF), "action-platform/app1/prod/DB_URL")
+        self.assertEqual(backend.name_of(REF), NAME)
 
     def test_bad_input_is_refused_before_any_call(self):
         with self.assertRaisesRegex(SecretBackendError, "secret name"):
@@ -300,15 +302,19 @@ class ConnectTest(unittest.TestCase):
         (option,) = SecretsManagerBackend.options
 
         self.assertEqual((option.key, option.required), ("account", True))
-        self.assertIn("BASE=action-platform-secrets-manager", option.action_copy)
+        self.assertIn("GRANT=secretsmanager-secrets", option.action_copy)
         self.assertIn("backends/aws-secrets-manager/connect.yaml", option.action_copy)
 
     def test_the_stack_is_keyed_and_scoped_to_its_own_secrets(self):
         text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
 
-        self.assertIn('!Sub "ActionPlatformSecretsManager-${Installation}"', text)
-        self.assertIn('"${Host}:sub": ["org:${Trusted}:platform:secrets"]', text)
-        self.assertIn("secret:action-platform-${Installation}/*", text)
+        self.assertIn(
+            '"ap-${Installation}-${OrganizationCode}-secretsmanager-secrets"', text
+        )
+        self.assertIn('"${Host}:sub": "org:${Organization}:platform:secrets"', text)
+        self.assertIn(
+            "secret:ap-${Installation}/${Organization}/secretsmanager/*", text
+        )
         self.assertIn("secretsmanager:ForceDeleteWithoutRecovery", text)
-        self.assertNotIn("Unkeyed", text)
+        self.assertNotIn("Organizations", text)
         self.assertNotIn("ssm:", text)

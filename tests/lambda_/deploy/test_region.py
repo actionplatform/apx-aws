@@ -136,9 +136,12 @@ class RegionEnvTest(RegionTest):
             ),
         )
 
-        with mock.patch.object(
-            credentials, "assume_role", return_value=GRANTED
-        ) as assume:
+        with (
+            mock.patch.object(credentials, "token_for", return_value="token"),
+            mock.patch.object(
+                credentials, "assume_role", return_value=GRANTED
+            ) as assume,
+        ):
             access = ConnectedAccount(Context(repo_root=self.root)).access(spec)
 
         self.assertEqual(assume.call_args.args[3], "ap-south-1")

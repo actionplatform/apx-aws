@@ -5,8 +5,8 @@ from __future__ import annotations
 from action_platform.abc.plugin import Option
 
 from apx_aws.shared.account.connect import CLOUDSHELL, stack_command
+from apx_aws.shared.naming.grants import SECRETS_MANAGER
 
-STACK = "action-platform-secrets-manager"
 TEMPLATE = "{issuer}/api/v1/services/secrets/backends/aws-secrets-manager/connect.yaml"
 
 
@@ -19,6 +19,6 @@ OPTIONS = (
         required=True,
         action_label="Connect AWS",
         action_url=CLOUDSHELL,
-        action_copy=stack_command(TEMPLATE, "ap-secrets-manager.yaml", STACK),
+        action_copy=stack_command(TEMPLATE, "ap-secrets-manager.yaml", SECRETS_MANAGER),
     ),
 )

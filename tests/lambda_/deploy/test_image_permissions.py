@@ -17,13 +17,7 @@ from apx_aws.shared.naming.naming import Prefix
 from apx_aws.shared.runtime import shell
 
 ROLE = "arn:aws:iam::123456789012:role/action-platform/ActionPlatformDeploy"
-CONNECT = (
-    Path(__file__).resolve().parents[3]
-    / "apx_aws"
-    / "shared"
-    / "connect"
-    / "deploy.yaml"
-)
+CONNECT = Path(__file__).resolve().parents[3] / "apx_aws" / "lambda_" / "connect.yaml"
 ZIP = """Resources:
   ApiFunction:
     Type: AWS::Serverless::Function

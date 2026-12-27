@@ -9,8 +9,9 @@ from action_platform.abc import ConnectionCheck, Options
 from action_platform.core.exception import DeployError
 
 from apx_aws.shared.account.account import deploy_role_of
-from apx_aws.shared.account.session import AUDIENCE, claims, key_from, prefix_of
-from apx_aws.shared.account.sts import assumed, exchange
+from apx_aws.shared.account.session import AUDIENCE, claims, prefix_of
+from apx_aws.shared.account.sts import assumed, exchange, roles_for
+from apx_aws.shared.naming.grants import LAMBDA, Service
 from apx_aws.shared.runtime import shell
 
 SESSION = "action-platform-check"
@@ -29,7 +30,9 @@ def facts_of(token: str, role: str) -> dict[str, str]:
 
 
 def check(
-    options: Options, identity: Callable[[str], str] | None = None
+    options: Options,
+    identity: Callable[[str], str] | None = None,
+    service: Service = LAMBDA,
 ) -> ConnectionCheck:
     value = str(options.get("role_arn") or "").strip()
 
@@ -48,8 +51,7 @@ def check(
 
     try:
         role, granted = assumed(
-            role,
-            lambda: key_from(token),
+            roles_for(role, token, service),
             lambda found: exchange(token, found, SESSION, region),
         )
         facts["role"] = role

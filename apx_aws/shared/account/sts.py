@@ -7,7 +7,9 @@ from collections.abc import Callable
 from action_platform.core.assume_role import denied
 from action_platform.core.exception import DeployError
 
-from apx_aws.shared.naming.installation import own_role
+from apx_aws.shared.account.session import grant_of, key_from
+from apx_aws.shared.naming.grants import Service
+from apx_aws.shared.naming.installation import account_behind, own_role
 from apx_aws.shared.runtime import shell
 
 Assume = Callable[[str], dict[str, str]]
@@ -49,22 +51,39 @@ def exchange(
     }
 
 
-def assumed(role: str, key: Callable[[], str], assume: Assume) -> tuple[str, dict]:
-    """The role that trusts the token and its credentials: `role`, else the one the installation's own connect stack made in the same account. `key` is asked only after AWS refused `role`."""
-    try:
-        return role, assume(role)
-    except DeployError as e:
-        own = own_role(role, key()) if denied(str(e)) else ""
+def roles_for(role: str, token: str, service: Service) -> tuple[str, ...]:
+    """The roles to try for a connected `role`: the grant's own, then `role` and the one a stack made before has for this platform. Any other role is the only one."""
+    account = account_behind(role)
 
-        if not own:
-            raise
+    if not account:
+        return (role,)
 
-        refused = e
+    grant = grant_of(service, token)
+    found = (
+        grant.arn(account) if grant else "",
+        role,
+        own_role(role, key_from(token)),
+    )
 
-    try:
-        return own, assume(own)
-    except DeployError as e:
-        if not denied(str(e)):
-            raise
+    return tuple(name for name in found if name)
 
-        raise DeployError(f"{refused} (neither {role} nor {own} trusts it)") from e
+
+def assumed(roles: tuple[str, ...], assume: Assume) -> tuple[str, dict]:
+    """The first of `roles` that trusts the token, and its credentials; any other failure stops."""
+    refusals: list[DeployError] = []
+
+    for role in roles:
+        try:
+            return role, assume(role)
+        except DeployError as e:
+            if not denied(str(e)):
+                raise
+
+            refusals.append(e)
+
+    if len(roles) == 1:
+        raise refusals[0]
+
+    raise DeployError(
+        f"{refusals[-1]} (none of {', '.join(roles)} trusts it)"
+    ) from refusals[-1]

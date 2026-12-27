@@ -606,7 +606,7 @@ class OperationsTest(unittest.TestCase):
         self.assertIn("AutoPublishAlias: live", template.read_text())
 
     def test_the_connect_stack_may_read_function_metrics(self):
-        template = Path(__file__).parents[3] / "apx_aws/shared/connect/deploy.yaml"
+        template = Path(__file__).parents[3] / "apx_aws/lambda_/connect.yaml"
 
         self.assertIn("cloudwatch:GetMetricStatistics", template.read_text())
 
