@@ -86,9 +86,18 @@ REFS = {
     "AP_RUNTIME_TOKEN": {"Ref": "ApRuntimeToken"},
     "AP_API_URL": {"Ref": "ApApiUrl"},
 }
+MARK = "5f0c"
+MARKED = {**REFS, workload.HANDED: MARK}
 
 
-class InjectTest(unittest.TestCase):
+class MarkedCase(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(
+            mock.patch.object(workload.secrets, "token_hex", return_value=MARK)
+        )
+
+
+class InjectTest(MarkedCase):
     def injected(self, text: str) -> tuple[dict, list[str]]:
         template = yaml_parse(text)
 
@@ -120,7 +129,7 @@ class InjectTest(unittest.TestCase):
         )
         self.assertEqual(
             template["Globals"]["Function"]["Environment"]["Variables"],
-            {"DATABASE_URL": {"Ref": name}},
+            {"DATABASE_URL": {"Ref": name}, workload.HANDED: MARK},
         )
         self.assertNotIn("ApRuntimeToken", template["Parameters"])
 
@@ -129,7 +138,7 @@ class InjectTest(unittest.TestCase):
 
         self.assertEqual(covered, ["Api"])
         self.assertEqual(
-            template["Globals"]["Function"]["Environment"]["Variables"], REFS
+            template["Globals"]["Function"]["Environment"]["Variables"], MARKED
         )
         self.assertEqual(
             template["Parameters"]["ApRuntimeToken"],
@@ -148,7 +157,9 @@ class InjectTest(unittest.TestCase):
         function = template["Globals"]["Function"]
 
         self.assertEqual(function["Timeout"], 30)
-        self.assertEqual(function["Environment"]["Variables"], {"PORT": "8080", **REFS})
+        self.assertEqual(
+            function["Environment"]["Variables"], {"PORT": "8080", **MARKED}
+        )
 
     def test_a_raw_lambda_function_gets_them_on_its_own_properties(self):
         template, covered = self.injected(RAW)
@@ -206,8 +217,9 @@ class InjectTest(unittest.TestCase):
         self.assertFalse(path.exists())
 
 
-class EnvironmentTest(unittest.TestCase):
+class EnvironmentTest(MarkedCase):
     def setUp(self):
+        super().setUp()
         patcher = mock.patch.object(health, "get", lambda url: 200)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -299,7 +311,7 @@ class EnvironmentTest(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual((self.root / "template.yaml").read_text(), SERVERLESS)
         self.assertEqual(args[args.index("--template-file") + 1], str(built))
-        self.assertEqual(variables["Variables"], REFS)
+        self.assertEqual(variables["Variables"], MARKED)
         self.assertNotIn(TOKEN, built.read_text())
         self.assertNotIn(URL, built.read_text())
 
@@ -323,7 +335,10 @@ class EnvironmentTest(unittest.TestCase):
         environment = self.deployed[0]["Globals"]["Function"]["Environment"]
 
         self.assertEqual(self.files, [{name: TOKEN}])
-        self.assertEqual(environment["Variables"], {"DATABASE_URL": {"Ref": name}})
+        self.assertEqual(
+            environment["Variables"],
+            {"DATABASE_URL": {"Ref": name}, workload.HANDED: MARK},
+        )
         self.assert_no_secret((self.root / workload.BUILT).read_text())
         self.assert_no_secret(" ".join(self.sam_deploy()))
 

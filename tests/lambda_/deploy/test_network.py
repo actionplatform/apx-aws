@@ -115,6 +115,15 @@ class AttachTest(unittest.TestCase):
 
         self.assertNotEqual(self.versions(before), self.versions(after))
 
+    def test_values_handed_again_publish_a_version(self):
+        def handed():
+            template = yaml_parse(SERVERLESS)
+            workload.inject(template, ["DATABASE_URL"])
+
+            return self.versions(self.translated(template))
+
+        self.assertNotEqual(handed(), handed())
+
     def test_the_version_follows_the_network_and_nothing_else(self):
         joined = self.versions(self.translated(self.attached(SERVERLESS)[0]))
         tagged = self.translated(

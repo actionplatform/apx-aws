@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -46,6 +47,7 @@ SERVERLESS = "AWS::Serverless::Function"
 RAW = "AWS::Lambda::Function"
 BUILT = Path(".aws-sam") / "build" / "template.yaml"
 PLAIN = {"AP_API_URL"}
+HANDED = "AP_HANDED"
 
 
 def _intrinsic(value: dict) -> bool:
@@ -102,7 +104,7 @@ def functions(template: dict) -> dict[str, str]:
 
 
 def inject(template: dict, names: Iterable[str]) -> list[str]:
-    """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers."""
+    """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers. SAM functions also get a random mark, so a deploy that changes only values publishes the version their alias serves."""
     found = functions(template)
     names = list(names)
 
@@ -118,6 +120,7 @@ def inject(template: dict, names: Iterable[str]) -> list[str]:
         globals_ = _section(template, "Globals", "template")
         function = _section(globals_, "Function", "Globals")
         _variables(function, "Globals.Function", names)
+        function["Environment"]["Variables"][HANDED] = secrets.token_hex(8)
 
     for name, kind in found.items():
         if kind != RAW:
