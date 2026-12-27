@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Action Platform secrets - lets the platform keep an organization's secrets in this account's AWS Secrets Manager. The platform's OIDC tokens assume one role, limited to the platform's own secrets, action-platform-<key>/*. IAM only, no code, no AWS key.
+
+Parameters:
+  IssuerUrl:
+    Type: String
+    AllowedPattern: "^https://[^/].*[^/]$"
+    Description: The platform's public url, the OIDC issuer (https://platform.example.com), no trailing slash
+  Organization:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    Description: The organization slug on the platform
+  Organizations:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: More organization slugs on the same platform this account keeps secrets for, comma separated; empty trusts Organization alone
+  OidcProviderArn:
+    Type: String
+    Default: ""
+    Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url, for example the one another Action Platform stack created). Empty creates one.
+  Installation:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{12}$"
+    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives, so several platforms share one account
+
+Conditions:
+  CreateProvider: !Equals [!Ref OidcProviderArn, ""]
+  MoreOrganizations: !Not [!Equals [!Join ["", !Ref Organizations], ""]]
+
+Resources:
+  Provider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: !Ref IssuerUrl
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
+
+  SecretsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "ActionPlatformSecretsManager-${Installation}"
+      Path: /action-platform/
+      Description: Assumed with the platform's OIDC token to read and write the organization's secrets.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !Sub
+        - |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"Federated": "${ProviderArn}"},
+                "Action": ["sts:AssumeRoleWithWebIdentity", "sts:TagSession"],
+                "Condition": {
+                  "StringEquals": {
+                    "${Host}:aud": "sts.amazonaws.com",
+                    "${Host}:sub": ["org:${Trusted}:platform:secrets"]
+                  }
+                }
+              }
+            ]
+          }
+        - Host: !Select [1, !Split ["https://", !Ref IssuerUrl]]
+          ProviderArn: !If [CreateProvider, !Ref Provider, !Ref OidcProviderArn]
+          Trusted: !Join
+            - ':platform:secrets", "org:'
+            - !If
+              - MoreOrganizations
+              - !Split [",", !Join [",", [!Ref Organization, !Join [",", !Ref Organizations]]]]
+              - [!Ref Organization]
+      Tags:
+        - Key: action-platform:managed
+          Value: "true"
+        - Key: action-platform:managed-by
+          Value: action-platform
+        - Key: action-platform:organization
+          Value: !Ref Organization
+      Policies:
+        - PolicyName: secrets-manager
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: OwnSecrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:PutSecretValue
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:DeleteSecret
+                  - secretsmanager:RestoreSecret
+                  - secretsmanager:TagResource
+                Resource: !Sub "arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:action-platform-${Installation}/*"
+              - Sid: DeleteAtOnceOnlyTheProbe
+                Effect: Deny
+                Action: secretsmanager:DeleteSecret
+                NotResource: !Sub "arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:action-platform-${Installation}/_check/*"
+                Condition:
+                  Bool:
+                    secretsmanager:ForceDeleteWithoutRecovery: "true"
+              - Sid: ListSecrets
+                Effect: Allow
+                Action: secretsmanager:ListSecrets
+                Resource: "*"
+
+Outputs:
+  TemplateVersion:
+    Description: Bumped when the role's policy changes; update the stack when it is behind the platform's
+    Value: "1"
+  SecretsRoleArn:
+    Description: The role the platform assumes; Connect, Secrets, AWS Secrets Manager takes this account's ID
+    Value: !GetAtt SecretsRole.Arn
