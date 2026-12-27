@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from action_platform.core.assume_role import denied
 from action_platform.core.exception import DeployError
 
+from apx_aws.shared.naming.installation import own_role
 from apx_aws.shared.runtime import shell
+
+Assume = Callable[[str], dict[str, str]]
 
 
 def exchange(
@@ -41,3 +47,24 @@ def exchange(
         "AWS_SECRET_ACCESS_KEY": creds["SecretAccessKey"],
         "AWS_SESSION_TOKEN": creds["SessionToken"],
     }
+
+
+def assumed(role: str, key: Callable[[], str], assume: Assume) -> tuple[str, dict]:
+    """The role that trusts the token and its credentials: `role`, else the one the installation's own connect stack made in the same account. `key` is asked only after AWS refused `role`."""
+    try:
+        return role, assume(role)
+    except DeployError as e:
+        own = own_role(role, key()) if denied(str(e)) else ""
+
+        if not own:
+            raise
+
+        refused = e
+
+    try:
+        return own, assume(own)
+    except DeployError as e:
+        if not denied(str(e)):
+            raise
+
+        raise DeployError(f"{refused} (neither {role} nor {own} trusts it)") from e

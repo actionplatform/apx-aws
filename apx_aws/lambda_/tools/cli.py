@@ -7,7 +7,8 @@ from action_platform.core.exception import DeployError
 from rich.console import Console
 from rich.table import Table
 
-from apx_aws.shared.account.connect import DEPLOY_TEMPLATE
+from apx_aws.shared.account.connect import DEPLOY_TEMPLATE, STACK
+from apx_aws.shared.naming.installation import key_of, suffixed
 from apx_aws.shared.runtime import shell
 
 app = typer.Typer(
@@ -30,8 +31,8 @@ def _table(columns: list[str], rows: list[list[str]]) -> None:
     console.print(table)
 
 
-def trusted(stack_name: str, region: str, organization: str) -> list[str]:
-    """The organizations the connect stack already trusts besides `organization`; none when there is no stack yet."""
+def parameters(stack_name: str, region: str) -> dict[str, str] | None:
+    """The connect stack's parameters; None when there is no such stack."""
     try:
         data = shell.aws(
             "cloudformation",
@@ -40,19 +41,46 @@ def trusted(stack_name: str, region: str, organization: str) -> list[str]:
             stack_name,
             region=region,
         )
-    except DeployError:
-        return []
+    except DeployError as e:
+        if "does not exist" in str(e):
+            return None
 
-    params = {
+        raise
+
+    return {
         p["ParameterKey"]: p.get("ParameterValue") or ""
         for p in (data.get("Stacks") or [{}])[0].get("Parameters") or []
     }
-    found = [
+
+
+def trusted(found: dict[str, str] | None, organization: str) -> list[str]:
+    """The organizations the connect stack already trusts besides `organization`; none when there is no stack yet."""
+    params = found or {}
+    slugs = [
         params.get("Organization", ""),
         *params.get("Organizations", "").split(","),
     ]
 
-    return sorted({s.strip() for s in found if s.strip()} - {organization})
+    return sorted({s.strip() for s in slugs if s.strip()} - {organization})
+
+
+def stack_for(issuer: str, region: str, named: str = "") -> tuple[str, str]:
+    """The connect stack of the platform at `issuer` and the key its names carry: the stack `named`, the one made before when it belongs to this platform, else the platform's own. A stack of another platform is refused."""
+    url = issuer.rstrip("/")
+    found = parameters(named or STACK, region)
+
+    if found is not None and found.get("IssuerUrl") == url:
+        return named or STACK, found.get("Installation", "")
+
+    if not named:
+        return suffixed(STACK, key_of(url)), key_of(url)
+
+    if found is not None:
+        raise DeployError(
+            f"the stack {named} belongs to {found.get('IssuerUrl')}: leave --stack-name out, or give one of its own"
+        )
+
+    return named, key_of(url)
 
 
 @app.command("connect")
@@ -60,7 +88,10 @@ def connect(
     issuer: str = typer.Argument(..., help="The platform's public url"),
     organization: str = typer.Argument(..., help="The organization slug"),
     region: str = typer.Option("us-east-1", help="Region the stack lives in"),
-    stack_name: str = typer.Option("action-platform-connect"),
+    stack_name: str = typer.Option(
+        "",
+        help="The stack to deploy; default the one this platform already has in the account, else one named after it",
+    ),
     oidc_provider_arn: str = typer.Option(
         "", help="An IAM OIDC provider for the platform that already exists"
     ),
@@ -69,16 +100,20 @@ def connect(
         help="More organization slugs to trust, comma separated; default keeps the ones the stack already trusts",
     ),
 ) -> None:
-    """Connect the AWS account the CLI is logged in to: the IAM-only stack, once per account, and again for each more organization."""
+    """Connect the AWS account the CLI is logged in to: the IAM-only stack, once per platform, and again for each more organization."""
+    stack, key = stack_for(issuer, region, stack_name)
     more = (
         organizations
         if organizations is not None
-        else ",".join(trusted(stack_name, region, organization))
+        else ",".join(trusted(parameters(stack, region), organization))
     )
     shell.run(
-        deploy_args(issuer, organization, region, stack_name, oidc_provider_arn, more)
+        [
+            *deploy_args(issuer, organization, region, stack, oidc_provider_arn, more),
+            f"Installation={key}",
+        ]
     )
-    show_role(stack_name, region)
+    show_role(stack, region)
 
 
 def deploy_args(

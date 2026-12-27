@@ -1,6 +1,4 @@
 import re
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -10,7 +8,7 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.lambda_.deploy.limits import stack_name
 from apx_aws.lambda_.tools import cli
-from apx_aws.shared.account.connect import connect_command
+from apx_aws.shared.naming.installation import key_of
 from apx_aws.shared.naming.naming import AppRef, Prefix, prefix_for
 
 TEMPLATE = Path(__file__).parents[3] / "apx_aws/shared/connect/deploy.yaml"
@@ -52,85 +50,60 @@ class ConnectStackTest(unittest.TestCase):
         )
 
 
-class ConnectCommandTest(unittest.TestCase):
-    def test_it_keeps_the_organizations_the_stack_already_trusts(self):
-        command = connect_command()
-
-        self.assertIn("ParameterKey=='Organizations'", command)
-        self.assertIn('"Organizations=$ORGS"', command)
-        self.assertIn("Organization={organization}", command)
-
-    def test_it_never_passes_the_provider_the_stack_made_itself(self):
-        command = connect_command()
-
-        self.assertIn("LogicalResourceId=='Provider'", command)
-        self.assertIn('[ "$OIDC" != "$OWN" ] || OIDC=', command)
-        self.assertLess(
-            command.index('[ "$OIDC" != "$OWN" ]'),
-            command.index("aws cloudformation deploy"),
-        )
-
-    def test_it_creates_the_provider_after_the_deploy_when_the_account_has_none(self):
-        command = connect_command()
-        deploy = command.index("aws cloudformation deploy")
-        create = command.index("aws iam create-open-id-connect-provider")
-
-        self.assertLess(deploy, create)
-        self.assertLess(create, command.index("aws sts get-caller-identity"))
-        self.assertIn("--url {issuer}", command)
-        self.assertIn("--client-id-list sts.amazonaws.com", command)
-
-    @unittest.skipIf(sys.platform == "win32", "CloudShell runs bash")
-    def test_it_is_valid_shell(self):
-        command = (
-            connect_command()
-            .replace("{issuer}", "https://platform.example.com")
-            .replace("{organization}", "acme")
-        )
-
-        done = subprocess.run(["bash", "-n", "-c", command], capture_output=True)
-
-        self.assertEqual(done.returncode, 0, done.stderr.decode())
-
-    def test_it_reuses_the_provider_another_stack_made_for_the_issuer(self):
-        command = connect_command()
-
-        self.assertIn("aws iam list-open-id-connect-providers", command)
-        self.assertIn("ends_with(Arn, '/$HOST')", command)
-        self.assertIn('"OidcProviderArn=$OIDC"', command)
-
-    def test_it_keeps_its_own_provider_only_while_the_issuer_is_the_same(self):
-        command = connect_command()
-
-        self.assertIn("ParameterKey=='IssuerUrl'", command)
-        self.assertIn('if [ "$CURRENT" = "$ISSUER" ]', command)
-        self.assertIn("else ORGS=;", command)
-
-
 class TrustedTest(unittest.TestCase):
     def test_it_reads_both_parameters_and_drops_the_one_connecting(self):
-        stack = {
-            "Stacks": [
-                {
-                    "Parameters": [
-                        {"ParameterKey": "Organization", "ParameterValue": "acme"},
-                        {"ParameterKey": "Organizations", "ParameterValue": "beta,new"},
-                    ]
-                }
-            ]
-        }
+        found = {"Organization": "acme", "Organizations": "beta,new"}
 
-        with mock.patch.object(cli.shell, "aws", return_value=stack):
-            self.assertEqual(
-                cli.trusted("action-platform-connect", "us-east-1", "new"),
-                ["acme", "beta"],
-            )
+        self.assertEqual(cli.trusted(found, "new"), ["acme", "beta"])
 
     def test_no_stack_trusts_nobody_else(self):
-        with mock.patch.object(
-            cli.shell, "aws", side_effect=DeployError("does not exist")
+        self.assertEqual(cli.trusted(None, "acme"), [])
+
+
+class StackForTest(unittest.TestCase):
+    URL = "https://platform.example.com"
+
+    def stack_for(self, issuer: str | None, named: str = "", key: str = ""):
+        stack = {
+            "Parameters": [
+                {"ParameterKey": "IssuerUrl", "ParameterValue": issuer},
+                {"ParameterKey": "Installation", "ParameterValue": key},
+            ]
+        }
+        answer = (
+            {"return_value": {"Stacks": [stack]}}
+            if issuer
+            else {"side_effect": DeployError("Stack with id x does not exist")}
+        )
+
+        with mock.patch.object(cli.shell, "aws", **answer):
+            return cli.stack_for(f"{self.URL}/", "us-east-1", named)
+
+    def test_the_platforms_own_old_stack_keeps_its_name(self):
+        self.assertEqual(self.stack_for(self.URL), ("action-platform-connect", ""))
+
+    def test_another_platforms_stack_or_none_gives_a_stack_of_its_own(self):
+        key = key_of(self.URL)
+
+        for issuer in ("https://other.example.com", None):
+            with self.subTest(issuer):
+                self.assertEqual(
+                    self.stack_for(issuer), (f"action-platform-connect-{key}", key)
+                )
+
+    def test_a_named_stack_of_another_platform_is_refused(self):
+        with self.assertRaisesRegex(DeployError, "belongs to https://other"):
+            self.stack_for("https://other.example.com", "mine")
+
+    def test_a_named_stack_of_this_platform_keeps_its_key(self):
+        self.assertEqual(self.stack_for(self.URL, "mine", "abc"), ("mine", "abc"))
+
+    def test_a_refused_read_is_not_a_missing_stack(self):
+        with (
+            mock.patch.object(cli.shell, "aws", side_effect=DeployError("denied")),
+            self.assertRaisesRegex(DeployError, "denied"),
         ):
-            self.assertEqual(cli.trusted("s", "us-east-1", "acme"), [])
+            cli.stack_for(self.URL, "us-east-1")
 
 
 class Tagless(yaml.SafeLoader):
@@ -251,7 +224,7 @@ class ConnectTaggingTest(unittest.TestCase):
         self.assertNotIn("acm:DeleteCertificate", self.actions("DomainCertificates"))
 
     def test_the_template_version_says_the_policy_changed(self):
-        self.assertEqual(self.version, "11")
+        self.assertEqual(self.version, "12")
 
     def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
         for name in ("DeployRole", "Provider"):

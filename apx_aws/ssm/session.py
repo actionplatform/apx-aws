@@ -9,6 +9,8 @@ from action_platform.core.assume_role import AUDIENCE, denied, subject_of
 from action_platform.core.secrets import Identity, SecretBackendError
 from botocore.exceptions import BotoCoreError, ClientError
 
+from apx_aws.shared.account.session import key_from
+from apx_aws.shared.naming.installation import own_role
 from apx_aws.ssm.settings import SsmSettings
 
 SESSION_NAME = "action-platform-secrets"
@@ -35,8 +37,12 @@ def boto3_client(service: str, **kwargs: Any) -> Any:
     return boto3.client(service, **kwargs)
 
 
+def refused(text: str) -> bool:
+    return denied(f"AssumeRoleWithWebIdentity {text}")
+
+
 def refusal(text: str, token: str, role: str) -> str:
-    if not denied(f"AssumeRoleWithWebIdentity {text}"):
+    if not refused(text):
         return f"STS could not assume {role}: {text}"
 
     return (
@@ -46,6 +52,8 @@ def refusal(text: str, token: str, role: str) -> str:
 
 
 class AssumedRole:
+    """`role` is the one that answered: the settings' own, else, once AWS refused it, the one this installation's connect stack made in the same account."""
+
     def __init__(
         self,
         settings: SsmSettings,
@@ -55,6 +63,7 @@ class AssumedRole:
         self.settings = settings
         self.identity = identity
         self.make = make
+        self.role = settings.role
         self._clients: dict[str, Any] = {}
 
     def token(self) -> str:
@@ -71,15 +80,31 @@ class AssumedRole:
         sts = self.make("sts", region_name=self.settings.region)
 
         try:
-            answer = sts.assume_role_with_web_identity(
-                RoleArn=self.settings.role,
-                RoleSessionName=SESSION_NAME,
-                WebIdentityToken=token,
-                DurationSeconds=DURATION,
-            )
+            return self._assume(sts, self.role, token)
         except (BotoCoreError, ClientError) as e:
-            raise RoleRefused(refusal(str(e), token, self.settings.role)) from e
+            own = own_role(self.role, key_from(token)) if refused(str(e)) else ""
 
+            if not own:
+                raise RoleRefused(refusal(str(e), token, self.role)) from e
+
+        try:
+            found = self._assume(sts, own, token)
+        except (BotoCoreError, ClientError) as e:
+            tried = f"{self.role} (or {own})" if refused(str(e)) else own
+
+            raise RoleRefused(refusal(str(e), token, tried)) from e
+
+        self.role = own
+
+        return found
+
+    def _assume(self, sts: Any, role: str, token: str) -> dict[str, str]:
+        answer = sts.assume_role_with_web_identity(
+            RoleArn=role,
+            RoleSessionName=SESSION_NAME,
+            WebIdentityToken=token,
+            DurationSeconds=DURATION,
+        )
         found = answer.get("Credentials") or {}
 
         return {
