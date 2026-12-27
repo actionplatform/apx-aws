@@ -7,6 +7,7 @@ from apx_aws.amplify import AwsAmplifyPlugin
 from apx_aws.amplify.deploy.target import AmplifyTarget
 from apx_aws.lambda_ import AwsLambdaPlugin
 from apx_aws.lambda_.deploy.target import LambdaTarget
+from apx_aws.rds import RdsProvider
 from apx_aws.ssm import SsmBackend
 
 EXPECTED = {
@@ -19,6 +20,7 @@ EXPECTED = {
         "aws/amplify": AmplifyTarget,
     },
     "action_platform.secret_backend": {"aws-ssm": SsmBackend},
+    "action_platform.database_provider": {"aws-rds": RdsProvider},
 }
 
 

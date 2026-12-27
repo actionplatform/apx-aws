@@ -1,11 +1,11 @@
 [project]
 name = "apx-aws"
 version = "1.13.0"
-description = "AWS for Action Platform: the aws/lambda and aws/amplify deploy targets and the aws-ssm secrets backend."
+description = "AWS for Action Platform: the aws/lambda and aws/amplify deploy targets, the aws-ssm secrets backend and the aws-rds database provider."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-keywords = ["aws", "lambda", "amplify", "ssm", "action-platform"]
+keywords = ["aws", "lambda", "amplify", "ssm", "rds", "action-platform"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
@@ -42,6 +42,9 @@ aws-amplify = "apx_aws.amplify:AwsAmplifyPlugin"
 [project.entry-points."action_platform.secret_backend"]
 aws-ssm = "apx_aws.ssm:SsmBackend"
 
+[project.entry-points."action_platform.database_provider"]
+aws-rds = "apx_aws.rds:RdsProvider"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
@@ -55,6 +58,7 @@ apx_aws = [
   "lambda_/overlays/**/.*",
   "lambda_/overlays/**/.github/workflows/*",
   "shared/connect/*.yaml",
+  "rds/*.yaml",
   "ssm/*.yaml",
 ]
 
@@ -75,10 +79,10 @@ root_package = "apx_aws"
 [[tool.importlinter.contracts]]
 name = "services do not know each other"
 type = "independence"
-modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm"]
+modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm", "apx_aws.rds"]
 
 [[tool.importlinter.contracts]]
 name = "shared knows no service"
 type = "forbidden"
 source_modules = ["apx_aws.shared"]
-forbidden_modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm"]
+forbidden_modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm", "apx_aws.rds"]

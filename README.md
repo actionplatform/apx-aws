@@ -1,12 +1,13 @@
 # apx-aws
 
-AWS for Action Platform. One package, three plugins:
+AWS for Action Platform. One package, four plugins:
 
 | Plugin | Provides | Entry point |
 |--------|----------|-------------|
 | `aws-lambda` | the `aws/lambda` deploy target (SAM) | `apx_aws.lambda_:AwsLambdaPlugin` |
 | `aws-amplify` | the `aws/amplify` deploy target (Amplify Hosting, one branch per scope) | `apx_aws.amplify:AwsAmplifyPlugin` |
 | `aws-ssm` | the `aws-ssm` secrets backend (SSM Parameter Store, `SecureString` under the platform's own path) | `apx_aws.ssm:SsmBackend` |
+| `aws-rds` | the `aws-rds` database provider (one Amazon RDS for PostgreSQL instance per app and scope) | `apx_aws.rds:RdsProvider` |
 
 ## Install
 
@@ -14,6 +15,7 @@ AWS for Action Platform. One package, three plugins:
 action-platform plugin install aws-lambda
 action-platform plugin install aws-amplify
 action-platform plugin install aws-ssm
+action-platform plugin install aws-rds
 ```
 
 Or from PyPI, next to the CLI: `pip install apx-aws`. Requires Python 3.11+ and `action-platform>=0.88.0`. The AWS CLI, SAM CLI and boto3 install with the package.
@@ -26,10 +28,11 @@ Each plugin connects through a CloudFormation stack that you deploy once from AW
 |-------|----------|------|---------|
 | `action-platform-connect-<key>` | `apx_aws/shared/connect/deploy.yaml` | `ActionPlatformDeploy-<key>` | `aws/lambda` and `aws/amplify` |
 | `action-platform-secrets-<key>` | `apx_aws/ssm/connect.yaml` | `ActionPlatformSecrets-<key>` | `aws-ssm` |
+| `action-platform-databases-<key>` | `apx_aws/rds/connect.yaml` | `ActionPlatformDatabases-<key>` | `aws-rds` |
 
 `<key>` is the first 12 hexadecimal characters of the SHA-256 of the platform's host (`printf %s platform.example.com | sha256sum | cut -c1-12`). The command computes it, so nobody types it.
 
-Both stacks deploy to `us-east-1` and trust the organizations already listed on the stack. An OIDC provider that another stack created for the same issuer is reused, since AWS allows one per URL. The command stops at the first step that fails.
+The stacks deploy to `us-east-1` and trust the organizations already listed on the stack. An OIDC provider that another stack created for the same issuer is reused, since AWS allows one per URL. The command stops at the first step that fails.
 
 ### Several platforms and organizations in one account
 
@@ -93,6 +96,43 @@ The manual hostnames of the scope reach the target on every deploy. Each becomes
 
 A pending domain is bound again by the redeploys the platform queues. A hostname Amplify refuses never fails the deploy. The deploy role needs `amplify:CreateDomainAssociation`, `amplify:GetDomainAssociation` and `amplify:UpdateDomainAssociation`.
 
+## Databases on aws-rds
+
+Each app and scope gets its own Amazon RDS for PostgreSQL instance, named `ap-<key>-<app>-<scope>-<hash>`. The provider needs an `action-platform` release that has the `action_platform.database_provider` group and hands the provider an identity token for the subject `org:<slug>:platform:databases`.
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `account` | required | The account ID the connect command prints. |
+| `region` | `us-east-1` | Where the instances are. Changing it hides the ones created in the other region. |
+| `subnet_group` | the default VPC | An existing DB subnet group, in the VPC the apps run in. |
+| `security_groups` | the VPC's default group | Existing security group ids, comma separated. |
+| `instance_class` | `db.t4g.micro` | The size of new instances. |
+
+What an instance is created with: 20 GB of encrypted `gp3` storage, deletion protection, no public address, and RDS's default backups (one day). The database user is the instance's master user. PostgreSQL 15 or later is required, because RDS then refuses connections without TLS by default; `DATABASE_URL` carries `sslmode=require`.
+
+An instance that exists is never modified or created again. Size, storage, backups and versions are changed in AWS. An instance that was deleted outside the platform reads as an error and is not replaced by an empty one.
+
+Deleting a database turns deletion protection off, takes the final snapshot `<instance>-final-<UTC time>` and deletes the instance. If RDS refuses, protection is turned on again. The snapshot stays in the account, and is billed, until someone deletes it. An instance RDS cannot snapshot (`failed`, `incompatible-network`, `incompatible-restore`) is not deleted.
+
+### Reach the database from an app
+
+The provider never creates or changes a security group, a subnet or a route, and the instance has no public address. The app needs:
+
+- an address in the instance's VPC, or a route to it (VPC peering, transit gateway or VPN). A Lambda function needs a `VpcConfig` with subnets in that VPC; an app on another cloud or on a server outside AWS needs a VPN
+- a rule in one of the `security_groups` that lets the app's security group or private range in on TCP port 5432. The VPC's default group lets in only members of that same group
+
+### IAM
+
+The `ActionPlatformDatabases-<key>` role reaches only instances and snapshots named `ap-<key>-*`:
+
+| Action | Limit |
+|--------|-------|
+| `rds:CreateDBInstance` | PostgreSQL, encrypted, not publicly accessible, tagged as managed by the platform, with RDS's default parameter and option groups |
+| `rds:DescribeDBInstances`, `rds:AddTagsToResource`, `rds:CreateDBSnapshot` | the names above |
+| `rds:ModifyDBInstance`, `rds:DeleteDBInstance` | the names above, tagged as managed by the platform; modify only switches deletion protection |
+| `rds:DescribeDBSubnetGroups`, `ec2:DescribeSecurityGroups` | read only, for the connection check |
+| `iam:CreateServiceLinkedRole` | `AWSServiceRoleForRDS`, which the first instance of an account needs |
+
 ## Layout
 
 ```
@@ -101,11 +141,12 @@ apx_aws/
   lambda_/   deploy/ (target, SAM build), checks/, observe/, tools/ (CLI and MCP), overlays
   amplify/   deploy/ (target, buildspec, hosting), checks/
   ssm/       aws-ssm backend, store, paths, connect stack
+  rds/       aws-rds provider, instances, naming, check, connect stack
 ```
 
 `import-linter` enforces two rules (see `[tool.importlinter]` in `pyproject.toml`):
 
-- The services `lambda_`, `amplify` and `ssm` are independent: none imports another.
+- The services `lambda_`, `amplify`, `ssm` and `rds` are independent: none imports another.
 - `shared` knows no service: it imports none of them.
 
 ## Runtime token on aws/lambda
