@@ -8,7 +8,7 @@ from action_platform.core.context import Context, DeployResult
 from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import emit
 
-from apx_aws.lambda_.deploy import native, workload
+from apx_aws.lambda_.deploy import native, network, workload
 from apx_aws.lambda_.deploy.domains import ACTIVE, Certificates, DomainBinder
 from apx_aws.lambda_.deploy.parts import Parts
 from apx_aws.lambda_.deploy.sam import HINT
@@ -37,6 +37,7 @@ class Deployment:
         access = self.target.credentials(ctx, spec).access(spec)
         parts = self.target.parts(spec, access)
         self._guard(spec)
+        joined = network.wanted(ctx, spec.region)
         binder = DomainBinder(
             spec, Certificates(spec.region, access, tags=spec.labels.tags)
         )
@@ -50,6 +51,7 @@ class Deployment:
 
         parts.sam.build()
         self._reject_native(spec)
+        network.join(spec.root / workload.BUILT, joined)
         parts.stack.clear_failed_creation()
         plan = binder.plan(hostnames, parameters_of(parts.stack.describe()))
         parameters = {**self._inject(spec, variables), **plan.parameters}
@@ -153,7 +155,7 @@ class Deployment:
         if state in UNFINISHED:
             message = f"first deploy of {stack} failed and left it {state} with no resources; fix the cause and deploy again: {message}"
 
-        return message
+        return network.explained(message)
 
     def _unhealthy(self, spec: Spec, url: str | None) -> DeployResult | None:
         if not url or not spec.options.health:

@@ -223,8 +223,34 @@ class ConnectTaggingTest(unittest.TestCase):
         )
         self.assertNotIn("acm:DeleteCertificate", self.actions("DomainCertificates"))
 
+    def test_a_function_can_be_put_in_a_vpc(self):
+        boundary = self.resources["Boundary"]["Properties"]["PolicyDocument"]
+        capped = {s["Sid"]: s for s in boundary["Statement"]}["JoinVpc"]
+
+        self.assertEqual(
+            set(capped["Action"]),
+            {
+                "ec2:CreateNetworkInterface",
+                "ec2:DescribeNetworkInterfaces",
+                "ec2:DescribeSubnets",
+                "ec2:DeleteNetworkInterface",
+                "ec2:AssignPrivateIpAddresses",
+                "ec2:UnassignPrivateIpAddresses",
+            },
+        )
+        self.assertEqual(
+            set(self.actions("PutFunctionsInVpc")),
+            {
+                "ec2:DescribeNetworkInterfaces",
+                "ec2:DescribeSecurityGroups",
+                "ec2:DescribeSubnets",
+                "ec2:DescribeVpcs",
+                "ec2:GetSecurityGroupsForVpc",
+            },
+        )
+
     def test_the_template_version_says_the_policy_changed(self):
-        self.assertEqual(self.version, "12")
+        self.assertEqual(self.version, "13")
 
     def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
         for name in ("DeployRole", "Provider"):

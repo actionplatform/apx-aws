@@ -67,6 +67,16 @@ Resources:
               - xray:PutTraceSegments
               - xray:PutTelemetryRecords
             Resource: "*"
+          - Sid: JoinVpc
+            Effect: Allow
+            Action:
+              - ec2:CreateNetworkInterface
+              - ec2:DescribeNetworkInterfaces
+              - ec2:DescribeSubnets
+              - ec2:DeleteNetworkInterface
+              - ec2:AssignPrivateIpAddresses
+              - ec2:UnassignPrivateIpAddresses
+            Resource: "*"
           - Sid: OwnResources
             Effect: Allow
             Action:
@@ -173,6 +183,15 @@ Resources:
                 Resource:
                   - !Sub "arn:aws:lambda:*:${AWS::AccountId}:function:${!aws:PrincipalTag/action-platform:prefix}-*"
                   - !Sub "arn:aws:lambda:*:${AWS::AccountId}:layer:${!aws:PrincipalTag/action-platform:prefix}-*"
+              - Sid: PutFunctionsInVpc
+                Effect: Allow
+                Action:
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeVpcs
+                  - ec2:GetSecurityGroupsForVpc
+                Resource: "*"
               - Sid: FunctionMetrics
                 Effect: Allow
                 Action: cloudwatch:GetMetricStatistics
@@ -417,7 +436,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the deploy role's policy changes; update the stack when it is behind the plugin's
-    Value: "12"
+    Value: "13"
   DeployRoleArn:
     Description: Paste on the platform - Plugins, AWS Lambda, Configure, Deploy role ARN
     Value: !GetAtt DeployRole.Arn
