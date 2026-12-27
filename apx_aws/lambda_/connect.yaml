@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Action Platform - connects this AWS account. The platform's OIDC tokens assume one deploy role; the app's session tag scopes every stack, function, log group and execution role to that app. IAM only, no code, no AWS key.
+Description: Action Platform - AWS Lambda deploys of one organization. The platform's OIDC tokens assume one role; the app's session tag scopes every stack, function, log group and execution role to that app. IAM only, no code, no AWS key.
 
 Parameters:
   IssuerUrl:
@@ -9,25 +9,22 @@ Parameters:
   Organization:
     Type: String
     AllowedPattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-    Description: The organization slug on the platform
-  Organizations:
-    Type: CommaDelimitedList
-    Default: ""
-    Description: More organization slugs on the same platform this account deploys for, comma separated; empty trusts Organization alone
+    Description: The organization slug on the platform; the role trusts its tokens alone
+  OrganizationCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]{1,25}$"
+    Description: The organization as the role name holds it, computed by the connect command
   OidcProviderArn:
     Type: String
     Default: ""
-    Description: An IAM OIDC provider for IssuerUrl that already exists in this account. Empty creates one.
+    Description: An IAM OIDC provider for IssuerUrl that already exists in this account (AWS allows one per url). Empty creates one.
   Installation:
     Type: String
-    Default: ""
-    AllowedPattern: "^([0-9a-f]{12})?$"
-    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives, so several platforms share one account. Empty keeps the names of a stack made before it existed.
+    AllowedPattern: "^[0-9a-f]{12}$"
+    Description: The key of IssuerUrl the connect command computes, part of every name this stack gives
 
 Conditions:
-  Unkeyed: !Equals [!Ref Installation, ""]
   CreateProvider: !Equals [!Ref OidcProviderArn, ""]
-  MoreOrganizations: !Not [!Equals [!Join ["", !Ref Organizations], ""]]
 
 Resources:
   Provider:
@@ -48,8 +45,8 @@ Resources:
   Boundary:
     Type: AWS::IAM::ManagedPolicy
     Properties:
-      ManagedPolicyName: !If [Unkeyed, ActionPlatformAppBoundary, !Sub "ActionPlatformAppBoundary-${Installation}"]
-      Path: /action-platform/
+      ManagedPolicyName: !Sub "ap-${Installation}-${OrganizationCode}-lambda-boundary"
+      Path: !Sub "/action-platform/${Installation}/${Organization}/lambda/"
       Description: Caps every execution role an app's stack creates, by the role's action-platform:prefix tag; edit to widen or narrow what apps may do.
       PolicyDocument:
         Version: "2012-10-17"
@@ -96,9 +93,9 @@ Resources:
   DeployRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !If [Unkeyed, ActionPlatformDeploy, !Sub "ActionPlatformDeploy-${Installation}"]
-      Path: /action-platform/
-      Description: Assumed with the platform's OIDC token; scoped to one app by the session tag action-platform:prefix.
+      RoleName: !Sub "ap-${Installation}-${OrganizationCode}-lambda-deploy"
+      Path: !Sub "/action-platform/${Installation}/${Organization}/lambda/"
+      Description: Deploys the organization's apps to AWS Lambda, one app at a time by the session tag action-platform:prefix.
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument: !Sub
         - |
@@ -111,7 +108,7 @@ Resources:
                 "Action": "sts:AssumeRoleWithWebIdentity",
                 "Condition": {
                   "StringEquals": {"${Host}:aud": "sts.amazonaws.com"},
-                  "StringLike": {"${Host}:sub": ["org:${Trusted}:*"]}
+                  "StringLike": {"${Host}:sub": "org:${Organization}:project:*"}
                 }
               },
               {
@@ -121,8 +118,8 @@ Resources:
                 "Condition": {
                   "StringEquals": {"${Host}:aud": "sts.amazonaws.com"},
                   "StringLike": {
-                    "${Host}:sub": ["org:${Trusted}:*"],
-                    "aws:RequestTag/action-platform:prefix": ["ap-${Prefixes}-*"]
+                    "${Host}:sub": "org:${Organization}:project:*",
+                    "aws:RequestTag/action-platform:prefix": "ap-${Organization}-*"
                   },
                   "ForAllValues:StringEquals": {"aws:TagKeys": ["action-platform:prefix"]}
                 }
@@ -131,18 +128,6 @@ Resources:
           }
         - Host: !Select [1, !Split ["https://", !Ref IssuerUrl]]
           ProviderArn: !If [CreateProvider, !Ref Provider, !Ref OidcProviderArn]
-          Trusted: !Join
-            - ':*", "org:'
-            - !If
-              - MoreOrganizations
-              - !Split [",", !Join [",", [!Ref Organization, !Join [",", !Ref Organizations]]]]
-              - [!Ref Organization]
-          Prefixes: !Join
-            - '-*", "ap-'
-            - !If
-              - MoreOrganizations
-              - !Split [",", !Join [",", [!Ref Organization, !Join [",", !Ref Organizations]]]]
-              - [!Ref Organization]
       Tags:
         - Key: action-platform:managed
           Value: "true"
@@ -150,8 +135,10 @@ Resources:
           Value: action-platform
         - Key: action-platform:organization
           Value: !Ref Organization
+        - Key: action-platform:service
+          Value: lambda
       Policies:
-        - PolicyName: deploy
+        - PolicyName: lambda-deploy
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
@@ -302,10 +289,7 @@ Resources:
                 Action:
                   - iam:GetRole
                   - iam:SimulatePrincipalPolicy
-                Resource: !If
-                  - Unkeyed
-                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/ActionPlatformDeploy"
-                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/ActionPlatformDeploy-${Installation}"
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/action-platform/${Installation}/${Organization}/lambda/ap-${Installation}-${OrganizationCode}-lambda-deploy"
               - Sid: SamBucketStack
                 Effect: Allow
                 Action: cloudformation:*
@@ -356,70 +340,13 @@ Resources:
                 Condition:
                   StringLike:
                     aws:ResourceTag/AwsSamCliCompanionStack: "${aws:PrincipalTag/action-platform:prefix}*"
-              - Sid: AmplifyListApps
-                Effect: Allow
-                Action: amplify:ListApps
-                Resource: "*"
-              - Sid: AmplifyCreateAppWithItsOwnPrefix
-                Effect: Allow
-                Action: amplify:CreateApp
-                Resource: "*"
-                Condition:
-                  StringEquals:
-                    aws:RequestTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
-              - Sid: AmplifyTagOwnAppsAndBranches
-                Effect: Allow
-                Action: amplify:TagResource
-                Resource: "*"
-                Condition:
-                  StringEquals:
-                    aws:RequestTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
-                  StringEqualsIfExists:
-                    aws:ResourceTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
-              - Sid: AmplifyCreateBranchWithItsOwnPrefix
-                Effect: Allow
-                Action: amplify:CreateBranch
-                Resource: !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*"
-                Condition:
-                  StringEquals:
-                    aws:RequestTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
-              - Sid: AmplifyOwnAppsAndBranches
-                Effect: Allow
-                Action:
-                  - amplify:GetApp
-                  - amplify:UpdateApp
-                  - amplify:DeleteApp
-                  - amplify:GetBranch
-                  - amplify:UpdateBranch
-                  - amplify:DeleteBranch
-                  - amplify:ListDomainAssociations
-                  - amplify:ListTagsForResource
-                  - amplify:UntagResource
-                Resource: !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*"
-                Condition:
-                  StringEquals:
-                    aws:ResourceTag/action-platform:prefix: "${aws:PrincipalTag/action-platform:prefix}"
-              - Sid: AmplifyListBranches
-                Effect: Allow
-                Action: amplify:ListBranches
-                Resource: !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*"
-              - Sid: AmplifyDeploymentsAndJobs
-                Effect: Allow
-                Action:
-                  - amplify:CreateDeployment
-                  - amplify:StartDeployment
-                  - amplify:ListJobs
-                  - amplify:GetJob
-                Resource:
-                  - !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*/deployments/*"
-                  - !Sub "arn:aws:amplify:*:${AWS::AccountId}:apps/*/branches/*/jobs/*"
 
 Outputs:
   TemplateVersion:
-    Description: Bumped when the deploy role's policy changes; update the stack when it is behind the plugin's
-    Value: "12"
+    Description: Bumped when the role's policy changes; update the stack when it is behind the plugin's
+    Value: "13"
   DeployRoleArn:
-    Description: Paste on the platform - Plugins, AWS Lambda, Configure, Deploy role ARN
+    Description: The role the platform assumes; the connection takes this account's ID
     Value: !GetAtt DeployRole.Arn
   BoundaryArn:
     Value: !Ref Boundary

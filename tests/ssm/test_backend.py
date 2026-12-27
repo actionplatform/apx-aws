@@ -12,6 +12,7 @@ import boto3
 from action_platform.core.secrets import SecretBackendError, SecretRef
 from botocore.stub import ANY, Stubber
 
+from apx_aws.shared.naming.grants import SSM, Grant
 from apx_aws.shared.naming.installation import key_of
 from apx_aws.ssm import CONNECT_TEMPLATE, SsmBackend
 from apx_aws.ssm.check import ConnectionCheck
@@ -51,6 +52,9 @@ WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 ISSUER = "https://platform.example.com"
 OWN_ROLE = f"{ROLE}-{key_of(ISSUER)}"
+GRANT = Grant(SSM, key_of(ISSUER), "acme")
+GRANTED = GRANT.arn("123456789012")
+NEW_NAME = f"/{GRANT.root}/app1/prod/DB_URL"
 
 
 def token(_audience: str) -> str:
@@ -303,12 +307,13 @@ class BackendTest(unittest.TestCase):
         self.assertEqual([s for s, _ in self.clients.made], ["sts", "ssm"])
 
 
-class InstallationRoleTest(unittest.TestCase):
+class GrantTest(unittest.TestCase):
     def setUp(self):
         self.clients = self.enterContext(Clients())
         self.backend = SsmBackend(
             {"account": "123456789012"}, issued, self.clients.make
         )
+        self.stub = self.clients.ssm_stub
 
     def refuses(self, role: str) -> None:
         self.clients.sts_stub.add_client_error(
@@ -331,59 +336,71 @@ class InstallationRoleTest(unittest.TestCase):
             "DurationSeconds": 3600,
         }
 
-    def test_a_role_made_before_that_answers_is_the_only_one_asked(self):
-        self.allows(ROLE)
-        self.backend.role.credentials()
+    def reads(self, name: str, value: str | None) -> None:
+        asked = {"Name": name, "WithDecryption": True}
 
-        self.assertEqual(self.backend.role.role, ROLE)
+        if value is None:
+            self.stub.add_client_error(
+                "get_parameter", "ParameterNotFound", expected_params=asked
+            )
+        else:
+            self.stub.add_response(
+                "get_parameter", {"Parameter": {"Name": name, "Value": value}}, asked
+            )
 
-    def test_a_refused_role_gives_way_to_the_installations_own(self):
-        self.refuses(ROLE)
-        self.allows(OWN_ROLE)
-        self.backend.role.credentials()
-
-        self.assertEqual(self.backend.role.role, OWN_ROLE)
-
-    def test_a_role_made_before_keeps_its_parameters_where_they_are(self):
-        self.allows(ROLE)
-
-        self.assertEqual(self.backend.name_of(REF), NAME)
-
-    def test_the_own_role_reads_lists_and_probes_under_its_own_root(self):
-        root = f"/action-platform-{key_of(ISSUER)}"
-        name = f"{root}/app1/prod/DB_URL"
-        path = {"Key": "Path", "Option": "OneLevel", "Values": [f"{root}/app1/prod"]}
-        self.refuses(ROLE)
-        self.allows(OWN_ROLE)
-        self.clients.ssm_stub.add_response(
-            "get_parameter",
-            {"Parameter": {"Name": name, "Value": "x"}},
-            {"Name": name, "WithDecryption": True},
-        )
-        self.clients.ssm_stub.add_response(
-            "describe_parameters",
-            {"Parameters": [{"Name": name, "Version": 1}]},
-            {"ParameterFilters": [path], "MaxResults": 50},
-        )
-        probed = []
+    def test_the_organizations_own_role_reads_its_own_path(self):
+        self.allows(GRANTED)
+        self.reads(NEW_NAME, "x")
 
         self.assertEqual(self.backend.get(REF), "x")
-        self.assertEqual([m.ref for m in self.backend.list("app1", "prod")], [REF])
 
-        self.clients.ssm_stub.add_client_error("put_parameter", "AccessDeniedException")
-        ConnectionCheck(
-            self.backend.role, "Standard", lambda r: probed.append(r) or f"{r}/x"
-        ).run()
+    def test_a_value_written_before_is_read_with_the_older_role(self):
+        self.allows(GRANTED)
+        self.reads(NEW_NAME, None)
+        self.allows(ROLE)
+        self.reads(NAME, "old")
 
-        self.assertEqual(probed, [root])
+        self.assertEqual(self.backend.get(REF), "old")
 
-    def test_two_refusals_name_both_roles_and_are_unauthorized(self):
+    def test_an_account_connected_only_now_has_nowhere_older_to_look(self):
+        self.allows(GRANTED)
+        self.reads(NEW_NAME, None)
+        self.refuses(ROLE)
+        self.refuses(OWN_ROLE)
+
+        with self.assertRaisesRegex(SecretBackendError, "no value"):
+            self.backend.get(REF)
+
+    def test_an_account_not_connected_again_keeps_working_where_it_was(self):
+        self.refuses(GRANTED)
+        self.allows(ROLE)
+        self.stub.add_response("put_parameter", {"Version": 2}, ANY_PUT)
+        self.stub.add_response("add_tags_to_resource", {}, TAGGED)
+
+        self.assertEqual(self.backend.put(REF, "v").version, "2")
+        self.assertIsNone(self.backend.places.before)
+
+    def test_delete_removes_the_value_from_both_places(self):
+        self.allows(GRANTED)
+        self.stub.add_response("delete_parameter", {}, {"Name": NEW_NAME})
+        self.refuses(ROLE)
+        self.allows(OWN_ROLE)
+        root = f"/action-platform-{key_of(ISSUER)}"
+        self.stub.add_response(
+            "delete_parameter", {}, {"Name": f"{root}/app1/prod/DB_URL"}
+        )
+
+        self.backend.delete(REF)
+
+    def test_every_refusal_is_unauthorized_and_names_the_roles(self):
+        self.refuses(GRANTED)
         self.refuses(ROLE)
         self.refuses(OWN_ROLE)
         found = self.backend.check()
 
         self.assertEqual(found.status, "unauthorized")
         self.assertIn(f"{ROLE} (or {OWN_ROLE}) does not trust", found.detail)
+        self.assertIn(GRANTED, found.detail)
 
     def test_another_failure_does_not_try_a_second_role(self):
         self.clients.sts_stub.add_client_error(
@@ -391,7 +408,7 @@ class InstallationRoleTest(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(SecretBackendError, "no provider"):
-            self.backend.role.credentials()
+            self.backend.get(REF)
 
 
 class CheckTest(unittest.TestCase):
@@ -402,7 +419,7 @@ class CheckTest(unittest.TestCase):
         backend = SsmBackend(SETTINGS, identity, self.clients.make)
 
         return ConnectionCheck(
-            backend.role, "Standard", lambda root: f"{root}/_check/probe"
+            backend.places, lambda root: f"{root}/_check/probe"
         ).run()
 
     def probe(self, read: str | None = None) -> None:
@@ -495,7 +512,7 @@ class ConnectTest(unittest.TestCase):
             "curl -fsSL {issuer}/api/v1/services/secrets/backends/aws-ssm/connect.yaml",
             command,
         )
-        self.assertIn("BASE=action-platform-secrets", command)
+        self.assertIn("GRANT=ssm-secrets", command)
         self.assertIn("IssuerUrl={issuer} Organization={organization}", command)
         self.assertIn('"OidcProviderArn=$OIDC"', command)
 
@@ -507,30 +524,15 @@ class PackagingTest(unittest.TestCase):
     def test_the_connect_stack_ships_with_the_package(self):
         text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
 
-        self.assertIn(
-            "RoleName: !If [Unkeyed, ActionPlatformSecrets, "
-            '!Sub "ActionPlatformSecrets-${Installation}"]',
-            text,
-        )
-        self.assertIn("OidcProviderArn", text)
-        self.assertIn("parameter/action-platform/*", text)
-        self.assertIn("parameter/action-platform-${Installation}/*", text)
+        self.assertIn('"ap-${Installation}-${OrganizationCode}-ssm-secrets"', text)
+        self.assertIn("parameter/ap-${Installation}/${Organization}/ssm/*", text)
         self.assertEqual(SsmBackend.connect_template, CONNECT_TEMPLATE)
 
-    def test_the_role_and_provider_name_the_organization_but_never_a_prefix(self):
+    def test_the_role_trusts_only_the_secrets_subject_of_its_organization(self):
         text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
-
-        self.assertEqual(text.count("Key: action-platform:organization"), 2)
-        self.assertEqual(text.count("Value: !Ref Organization"), 2)
-        self.assertNotIn("action-platform:prefix", text)
-
-    def test_the_role_trusts_only_the_secrets_subject_of_each_organization(self):
-        text = CONNECT_TEMPLATE.read_text(encoding="utf-8")
-
         trust = text.split("AssumeRolePolicyDocument", 1)[1].split("Tags:", 1)[0]
 
-        self.assertIn('"${Host}:sub": ["org:${Trusted}:platform:secrets"]', trust)
-        self.assertIn("""- ':platform:secrets", "org:'""", trust)
+        self.assertIn('"${Host}:sub": "org:${Organization}:platform:secrets"', trust)
         self.assertNotIn("StringLike", trust)
         self.assertNotIn(":*", trust)
 
@@ -538,5 +540,5 @@ class PackagingTest(unittest.TestCase):
         with mock.patch.dict("sys.modules", {"boto3": None}):
             backend = SsmBackend(SETTINGS, token)
 
-            with self.assertRaisesRegex(AwsUnavailable, r"action-platform\[aws\]"):
+            with self.assertRaisesRegex(AwsUnavailable, "pip install apx-aws"):
                 backend.get(REF)

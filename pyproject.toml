@@ -1,11 +1,11 @@
 [project]
 name = "apx-aws"
 version = "1.15.0"
-description = "AWS for Action Platform: the aws/lambda and aws/amplify deploy targets, the aws-ssm secrets backend and the aws-rds database provider."
+description = "AWS for Action Platform: the aws/lambda and aws/amplify deploy targets, the aws-ssm and aws-secrets-manager secrets backends and the aws-rds database provider."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-keywords = ["aws", "lambda", "amplify", "ssm", "rds", "action-platform"]
+keywords = ["aws", "lambda", "amplify", "ssm", "secrets-manager", "rds", "action-platform"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
@@ -41,6 +41,7 @@ aws-amplify = "apx_aws.amplify:AwsAmplifyPlugin"
 
 [project.entry-points."action_platform.secret_backend"]
 aws-ssm = "apx_aws.ssm:SsmBackend"
+aws-secrets-manager = "apx_aws.secrets_manager:SecretsManagerBackend"
 
 [project.entry-points."action_platform.database_provider"]
 aws-rds = "apx_aws.rds:RdsProvider"
@@ -57,9 +58,11 @@ apx_aws = [
   "lambda_/overlays/**/*",
   "lambda_/overlays/**/.*",
   "lambda_/overlays/**/.github/workflows/*",
-  "shared/connect/*.yaml",
+  "lambda_/connect.yaml",
+  "amplify/connect.yaml",
   "rds/*.yaml",
   "ssm/*.yaml",
+  "secrets_manager/*.yaml",
 ]
 
 [tool.pytest.ini_options]
@@ -79,10 +82,10 @@ root_package = "apx_aws"
 [[tool.importlinter.contracts]]
 name = "services do not know each other"
 type = "independence"
-modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm", "apx_aws.rds"]
+modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm", "apx_aws.secrets_manager", "apx_aws.rds"]
 
 [[tool.importlinter.contracts]]
 name = "shared knows no service"
 type = "forbidden"
 source_modules = ["apx_aws.shared"]
-forbidden_modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm", "apx_aws.rds"]
+forbidden_modules = ["apx_aws.lambda_", "apx_aws.amplify", "apx_aws.ssm", "apx_aws.secrets_manager", "apx_aws.rds"]

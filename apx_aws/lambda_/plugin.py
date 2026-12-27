@@ -11,6 +11,7 @@ from apx_aws.lambda_.tools import cli
 from apx_aws.lambda_.tools.tools import register_tools
 from apx_aws.shared.account import connection
 from apx_aws.shared.account.connect import CLOUDSHELL, connect_command
+from apx_aws.shared.naming.grants import LAMBDA
 
 
 class AwsLambdaPlugin(Plugin):
@@ -34,7 +35,7 @@ class AwsLambdaPlugin(Plugin):
             required=True,
             action_label="Connect AWS",
             action_url=CLOUDSHELL,
-            action_copy=connect_command(),
+            action_copy=connect_command(LAMBDA),
         ),
         Option(
             "region",

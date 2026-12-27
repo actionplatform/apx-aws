@@ -11,8 +11,8 @@ from action_platform.remote.client import Remote
 from action_platform.remote.link import linked
 
 from apx_aws.shared.abc import Access, AccountSpec, Credentials
-from apx_aws.shared.account.session import AUDIENCE, key_from
-from apx_aws.shared.account.sts import assumed, exchange
+from apx_aws.shared.account.session import AUDIENCE
+from apx_aws.shared.account.sts import assumed, exchange, roles_for
 from apx_aws.shared.runtime import shell
 
 
@@ -56,8 +56,7 @@ class ConnectedAccount(Credentials):
         assert spec.connected is not None
         connected = spec.connected
         connected.role, granted = assumed(
-            connected.role,
-            lambda: key_from(token_for(self.ctx)),
+            roles_for(connected.role, token_for(self.ctx), connected.service),
             lambda role: assume_role(
                 self.ctx, role, spec.options.session_name, spec.region
             ),

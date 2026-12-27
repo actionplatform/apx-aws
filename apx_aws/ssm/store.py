@@ -6,27 +6,13 @@ import logging
 from collections.abc import Iterator
 from typing import Any
 
-from action_platform.core.secrets import SecretBackendError
 from botocore.exceptions import BotoCoreError, ClientError
+
+from apx_aws.shared.secrets.errors import code_of, failure
 
 NOT_FOUND = "ParameterNotFound"
 PAGE = 50
 log = logging.getLogger(__name__)
-
-
-def code_of(error: Exception) -> str:
-    response = getattr(error, "response", None) or {}
-
-    return str((response.get("Error") or {}).get("Code") or "")
-
-
-def failure(action: str, name: str, error: Exception) -> SecretBackendError:
-    code = code_of(error) or type(error).__name__
-    message = (
-        (getattr(error, "response", None) or {}).get("Error", {}).get("Message", "")
-    )
-
-    return SecretBackendError(f"{action} {name}: {code} {message}".strip())
 
 
 class ParameterStore:

@@ -14,6 +14,8 @@ from action_platform.core.exception import DeployError
 from apx_aws.lambda_ import AwsLambdaPlugin
 from apx_aws.lambda_.deploy.spec import PARAMETERS
 from apx_aws.lambda_.deploy.target import LambdaTarget
+from apx_aws.shared.account.connect import template_of
+from apx_aws.shared.naming.grants import LAMBDA, Grant
 from apx_aws.shared.naming.installation import key_of
 from apx_aws.shared.runtime import shell
 
@@ -377,7 +379,7 @@ class ConnectedAccountTest(unittest.TestCase):
         self.assertIn(
             "IssuerUrl={issuer} Organization={organization}", option.action_copy
         )
-        self.assertIn("connect/deploy.yaml", option.action_copy)
+        self.assertIn("lambda_/connect.yaml", option.action_copy)
 
     def test_a_deploy_with_an_old_overlay_stops_before_building(self):
         (self.root / "template.yaml").write_text("Resources: {}\n")
@@ -453,12 +455,10 @@ class ConnectedAccountTest(unittest.TestCase):
         self.assertIn("<org>/<project>/<app>", str(caught.exception))
 
     def test_the_connect_template_ships_with_the_plugin(self):
-        from apx_aws.lambda_.tools.cli import CONNECT_TEMPLATE
+        text = template_of(LAMBDA).read_text()
 
-        text = CONNECT_TEMPLATE.read_text()
-
-        self.assertIn("ActionPlatformDeploy", text)
-        self.assertIn("ActionPlatformAppBoundary", text)
+        self.assertIn("-lambda-deploy", text)
+        self.assertIn("-lambda-boundary", text)
         self.assertIn("aws:RequestTag/action-platform:prefix", text)
 
     def test_a_template_with_the_labels_gets_them_as_parameters(self):
@@ -679,8 +679,7 @@ class CheckConnectionTest(unittest.TestCase):
 
         self.assertEqual(got.status, "connected")
         self.assertEqual(
-            got.facts["role"],
-            "arn:aws:iam::123456789012:role/action-platform/ActionPlatformDeploy",
+            got.facts["role"], Grant(LAMBDA, KEY, "acme").arn("123456789012")
         )
         self.assertEqual(got.facts["subject"], "org:acme:project:check:app:connection")
         self.assertEqual(got.facts["prefix"], "ap-acme-check-connection")
@@ -699,11 +698,12 @@ class CheckConnectionTest(unittest.TestCase):
         self.assertIn("AccessDenied", got.detail)
         self.assertEqual(got.facts["prefix"], "ap-acme-check-connection")
 
-    def test_the_installations_own_role_answers_for_the_account(self):
+    def test_a_role_made_before_answers_for_an_account_not_connected_again(self):
         role = "arn:aws:iam::123456789012:role/action-platform/ActionPlatformDeploy"
+        granted = Grant(LAMBDA, KEY, "acme").arn("123456789012")
 
         def run(args, cwd=None, env=None):
-            if role in args:
+            if role in args or granted in args:
                 raise DeployError(REFUSED)
 
             return json.dumps(

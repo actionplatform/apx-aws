@@ -20,13 +20,13 @@ from action_platform.core.secrets import (
 from apx_aws.ssm import paths
 from apx_aws.ssm.check import ConnectionCheck
 from apx_aws.ssm.connect import OPTIONS
+from apx_aws.ssm.places import Places
 from apx_aws.ssm.session import (
     AssumedRole,
     MakeClient,
     boto3_client,
 )
 from apx_aws.ssm.settings import SsmSettings
-from apx_aws.ssm.store import ParameterStore
 
 
 def metadata_of(ref: SecretRef, found: Mapping[str, Any]) -> SecretMetadata:
@@ -54,26 +54,17 @@ class SsmBackend(SecretBackend):
         super().__init__(settings, identity)
         self.config = SsmSettings.parse(self.settings)
         self.role = AssumedRole(self.config, identity, make)
-        self._store: ParameterStore | None = None
+        self.places = Places(self.config, identity, make, self.role)
 
     @property
-    def store(self) -> ParameterStore:
-        if self._store is None:
-            self._store = ParameterStore(self.role.client("ssm"), self.config.tier)
-
-        return self._store
+    def root(self) -> str:
+        return self.places.primary.root
 
     def name_of(self, ref: SecretRef) -> str:
         """The parameter of `ref`, refused before any call when Parameter Store cannot hold its name; the role that answers decides its root."""
         paths.name_of(ref)
 
         return paths.name_of(ref, self.root)
-
-    @property
-    def root(self) -> str:
-        self.role.client("ssm")
-
-        return paths.root_of(self.role.role)
 
     def put(self, ref: SecretRef, value: str) -> SecretMetadata:
         size = len(value.encode("utf-8"))
@@ -85,13 +76,17 @@ class SsmBackend(SecretBackend):
             )
 
         name = self.name_of(ref)
-        version = self.store.put(name, value, paths.tags_of(ref))
+        version = self.places.primary.store.put(name, value, paths.tags_of(ref))
 
         return SecretMetadata(ref, str(version) if version else "")
 
     def get(self, ref: SecretRef) -> str:
         name = self.name_of(ref)
-        value = self.store.get(name)
+        value = self.places.primary.store.get(name)
+        before = self.places.before if value is None else None
+
+        if before:
+            value = before.store.get(paths.name_of(ref, before.root))
 
         if value is None:
             raise SecretBackendError(f"no value for {ref.name} in {ref.scope}")
@@ -100,21 +95,35 @@ class SsmBackend(SecretBackend):
 
     def delete(self, ref: SecretRef) -> None:
         name = self.name_of(ref)
-        self.store.delete(name)
+        self.places.primary.store.delete(name)
+        before = self.places.before
+
+        if before:
+            before.store.delete(paths.name_of(ref, before.root))
 
     def list(self, app: str, scope: str) -> builtins.list[SecretMetadata]:
-        path = paths.prefix(app, scope, self.root)
+        paths.prefix(app, scope)
+        found: dict[str, SecretMetadata] = {}
 
-        return [
-            metadata_of(paths.ref_of(str(found["Name"]), app, scope), found)
-            for found in self.store.under(path)
-        ]
+        for place in (self.places.primary, self.places.before):
+            if place is None:
+                continue
+
+            for row in place.store.under(paths.prefix(app, scope, place.root)):
+                ref = paths.ref_of(str(row["Name"]), app, scope)
+                found.setdefault(ref.name, metadata_of(ref, row))
+
+        return [*found.values()]
 
     def metadata(self, ref: SecretRef) -> SecretMetadata | None:
         name = self.name_of(ref)
-        found = self.store.describe(name)
+        found = self.places.primary.store.describe(name)
+        before = self.places.before if found is None else None
+
+        if before:
+            found = before.store.describe(paths.name_of(ref, before.root))
 
         return None if found is None else metadata_of(ref, found)
 
     def check(self) -> BackendCheck:
-        return ConnectionCheck(self.role, self.config.tier).run()
+        return ConnectionCheck(self.places).run()
