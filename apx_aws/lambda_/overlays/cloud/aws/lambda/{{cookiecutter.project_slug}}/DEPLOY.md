@@ -22,7 +22,7 @@ The route is `/health` — API Gateway reserves `/ping` on `execute-api` and ans
 
 ## Runtime token
 
-Nothing to configure. On every deploy Action Platform runs, it mints a runtime token and hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`. After `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl` and the two variables (`Globals.Function` for SAM functions, each `AWS::Lambda::Function` directly) to the built template under `.aws-sam/build/`, never to `template.yaml`, and `sam deploy` reads the values from a file only the deploy's user can read, removed once the deploy ends. A template that already declares the parameters or the variables keeps its own. A `sam deploy` run by hand or by CI leaves them out.
+Nothing to configure. On every deploy Action Platform runs, it mints a runtime token and hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`, and `DATABASE_URL` when the scope has a database. After `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, a `NoEcho` one named `ApEnv…` for each other variable, and the variables (`Globals.Function` for SAM functions, each `AWS::Lambda::Function` directly) to the built template under `.aws-sam/build/`, never to `template.yaml`, and `sam deploy` reads the values from a file only the deploy's user can read, removed once the deploy ends. SAM functions also get `AP_HANDED`, a random mark, so each deploy publishes the version their alias serves with the values it handed. A template that already declares the parameters or the variables keeps its own. A `sam deploy` run by hand or by CI leaves them out.
 
 ## Local
 

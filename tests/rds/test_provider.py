@@ -11,6 +11,7 @@ from unittest import mock
 
 import boto3
 import yaml
+from action_platform.abc.network import Network, Origin
 from action_platform.database_provider import DatabaseProviderError, DatabaseSpec
 from botocore.stub import ANY, Stubber
 
@@ -31,6 +32,14 @@ SPEC = DatabaseSpec("acme", "shop", "api", "prod", "shop_prod", "app", PASSWORD)
 NAME = identifier_of(SPEC, KEY)
 HOST = f"{NAME}.example.eu-west-1.rds.amazonaws.com"
 TAGS = [{"Key": k, "Value": v} for k, v in tags_of(SPEC, NAME).items()]
+GROUP = "sg-0f1"
+DEFAULT = "sg-0d1"
+VPC = "vpc-1"
+SELF = {"UserIdGroupPairs": [{"GroupId": GROUP}]}
+ANYWHERE = {
+    "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
+    "Ipv6Ranges": [{"CidrIpv6": "::/0"}],
+}
 NETWORK = {"subnet_group": "apps", "security_groups": "sg-0a1, sg-0b2"}
 CREATED = {
     "DBInstanceIdentifier": NAME,
@@ -47,6 +56,7 @@ CREATED = {
     "PubliclyAccessible": False,
     "CopyTagsToSnapshot": True,
     "Tags": TAGS,
+    "VpcSecurityGroupIds": [GROUP],
 }
 
 
@@ -73,6 +83,25 @@ def instance(status: str = "available", **changes: Any) -> dict[str, Any]:
     }
 
 
+def rule(**sources: Any) -> dict[str, Any]:
+    return {"IpProtocol": "tcp", "FromPort": 5432, "ToPort": 5432, **sources}
+
+
+def group(*rules: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    return {
+        "GroupId": GROUP,
+        "GroupName": NAME,
+        "VpcId": VPC,
+        "Tags": TAGS,
+        "IpPermissions": list(rules),
+        **changes,
+    }
+
+
+def within(*groups: str) -> list[dict[str, str]]:
+    return [{"VpcSecurityGroupId": g, "Status": "active"} for g in groups]
+
+
 class ProviderCase(unittest.TestCase):
     def setUp(self):
         self.stubs: dict[str, Stubber] = {}
@@ -88,6 +117,7 @@ class ProviderCase(unittest.TestCase):
 
         self.made: list[tuple[str, dict[str, Any]]] = []
         self.rds = self.stubs["rds"]
+        self.ec2 = self.stubs["ec2"]
         self.provider = self.connected()
 
     def tearDown(self):
@@ -140,7 +170,8 @@ class ProviderCase(unittest.TestCase):
                 "describe_db_instances", {"DBInstances": [found]}, asked
             )
 
-    def protects(self, on: bool) -> None:
+    def protects(self, on: bool, *groups: str) -> None:
+        moved = {"VpcSecurityGroupIds": list(groups)} if groups else {}
         self.rds.add_response(
             "modify_db_instance",
             {},
@@ -148,7 +179,61 @@ class ProviderCase(unittest.TestCase):
                 "DBInstanceIdentifier": NAME,
                 "DeletionProtection": on,
                 "ApplyImmediately": True,
+                **moved,
             },
+        )
+
+    def finds_vpc(self, *vpcs: str) -> None:
+        self.ec2.add_response(
+            "describe_vpcs",
+            {"Vpcs": [{"VpcId": vpc} for vpc in vpcs]},
+            {"Filters": [{"Name": "is-default", "Values": ["true"]}]},
+        )
+
+    def finds_groups(
+        self, *found: dict[str, Any], name: str = NAME, vpc: str = VPC
+    ) -> None:
+        filters = [{"Name": "group-name", "Values": [name]}]
+
+        if vpc:
+            filters.append({"Name": "vpc-id", "Values": [vpc]})
+
+        self.ec2.add_response(
+            "describe_security_groups",
+            {"SecurityGroups": list(found)},
+            {"Filters": filters},
+        )
+
+    def finds_default(self) -> None:
+        self.finds_groups({"GroupId": DEFAULT}, name="default")
+
+    def makes_group(self) -> None:
+        self.ec2.add_response(
+            "create_security_group",
+            {"GroupId": GROUP},
+            {
+                "GroupName": NAME,
+                "Description": f"PostgreSQL access to {NAME}",
+                "VpcId": VPC,
+                "TagSpecifications": [{"ResourceType": "security-group", "Tags": TAGS}],
+            },
+        )
+
+    def allows(self, **sources: Any) -> None:
+        self.ec2.add_response(
+            "authorize_security_group_ingress",
+            {},
+            {"GroupId": GROUP, "IpPermissions": [rule(**sources)]},
+        )
+
+    def drops_group(self) -> None:
+        self.ec2.add_response("delete_security_group", {}, {"GroupId": GROUP})
+
+    def creates(self, **changes: Any) -> None:
+        self.rds.add_response(
+            "create_db_instance",
+            {"DBInstance": instance("creating", Endpoint={})},
+            {**CREATED, **changes},
         )
 
 
@@ -244,11 +329,11 @@ class EnsureTest(ProviderCase):
     def test_a_missing_instance_is_created_and_pending(self):
         self.assumes()
         self.finds(None)
-        self.rds.add_response(
-            "create_db_instance",
-            {"DBInstance": instance("creating", Endpoint={})},
-            CREATED,
-        )
+        self.finds_vpc(VPC)
+        self.finds_groups()
+        self.makes_group()
+        self.allows(**SELF)
+        self.creates()
 
         found = self.provider.ensure(SPEC)
 
@@ -337,6 +422,8 @@ class EnsureTest(ProviderCase):
     def test_an_instance_another_call_created_first_is_answered(self):
         self.assumes()
         self.finds(None)
+        self.finds_vpc(VPC)
+        self.finds_groups(group(rule(**SELF)))
         self.rds.add_client_error("create_db_instance", "DBInstanceAlreadyExists")
         self.finds(instance("creating"))
 
@@ -347,6 +434,7 @@ class EnsureTest(ProviderCase):
             (instance(TagList=[]), "tags"),
             (instance("deleting"), "being deleted"),
             (instance(MasterUsername="other"), "username"),
+            (instance(PubliclyAccessible=True), "is not private"),
         ):
             with self.subTest(reason):
                 self.provider = self.connected()
@@ -364,6 +452,7 @@ class EnsureTest(ProviderCase):
             {"password": "short"},
             {"password": "holds/a/slash"},
             {"password": "holds a space"},
+            {"access": "public", "sources": ("everyone",)},
         ):
             with self.subTest(changes):
                 with self.assertRaises(DatabaseProviderError) as caught:
@@ -378,6 +467,8 @@ class EnsureTest(ProviderCase):
     def test_a_refused_create_names_the_code_without_the_password(self):
         self.assumes()
         self.finds(None)
+        self.finds_vpc(VPC)
+        self.finds_groups(group(rule(**SELF)))
         self.rds.add_client_error(
             "create_db_instance", "InstanceQuotaExceeded", "too many"
         )
@@ -405,6 +496,7 @@ class DeleteTest(ProviderCase):
 
     def test_it_waits_for_protection_to_go_and_takes_a_final_snapshot(self):
         self.finds(instance())
+        self.finds_groups(vpc="")
         self.protects(False)
         self.finds(instance("modifying"))
         self.finds(instance(DeletionProtection=False))
@@ -419,10 +511,12 @@ class DeleteTest(ProviderCase):
     def test_an_instance_gone_or_going_is_not_an_error(self):
         for found in (None, instance("deleting")):
             self.finds(found)
+            self.finds_groups(vpc="")
             self.provider.delete(SPEC)
 
     def test_a_refused_delete_is_protected_again(self):
         self.finds(instance())
+        self.finds_groups(vpc="")
         self.protects(False)
         self.finds(instance(DeletionProtection=False))
         self.rds.add_client_error("delete_db_instance", "SnapshotQuotaExceeded")
@@ -433,6 +527,7 @@ class DeleteTest(ProviderCase):
 
     def test_protection_that_never_goes_stops_the_delete(self):
         self.finds(instance())
+        self.finds_groups(vpc="")
         self.protects(False)
         self.finds(instance())
         self.protects(True)
@@ -456,6 +551,369 @@ class DeleteTest(ProviderCase):
 
                 with self.assertRaises(DatabaseProviderError):
                     self.provider.delete(spec(external_ref=ref))
+
+
+class PublicTest(ProviderCase):
+    def public(self, **changes: Any) -> DatabaseSpec:
+        return spec(access="public", **changes)
+
+    def test_it_is_open_to_any_address_in_a_group_of_its_own(self):
+        self.provider = self.connected(**NETWORK)
+        self.assumes()
+        self.finds(None)
+        self.finds_vpc(VPC)
+        self.finds_groups()
+        self.makes_group()
+        self.allows(**ANYWHERE)
+        self.creates(PubliclyAccessible=True)
+
+        self.assertTrue(self.provider.ensure(self.public()).tls)
+
+    def test_it_is_open_only_to_the_addresses_of_the_app(self):
+        self.assumes()
+        self.finds(None)
+        self.finds_vpc(VPC)
+        self.finds_groups()
+        self.makes_group()
+        self.allows(
+            IpRanges=[{"CidrIp": "203.0.113.7/32"}, {"CidrIp": "198.51.100.0/24"}],
+            Ipv6Ranges=[{"CidrIpv6": "2001:db8::/64"}],
+        )
+        self.creates(PubliclyAccessible=True)
+
+        self.provider.ensure(
+            self.public(
+                sources=(
+                    "203.0.113.7",
+                    "198.51.100.9/24",
+                    "2001:db8::/64",
+                    "203.0.113.7/32",
+                )
+            )
+        )
+
+    def test_a_region_without_a_default_vpc_is_refused_before_anything_is_created(self):
+        self.assumes()
+        self.finds(None)
+        self.finds_vpc()
+
+        with self.assertRaisesRegex(
+            DatabaseProviderError, "eu-west-1 has no default VPC"
+        ):
+            self.provider.ensure(self.public())
+
+    def test_a_role_without_the_new_permissions_says_to_connect_again(self):
+        self.assumes()
+        self.finds(None)
+        self.ec2.add_client_error("describe_vpcs", "UnauthorizedOperation", "no")
+
+        with self.assertRaisesRegex(DatabaseProviderError, "press Connect AWS again"):
+            self.provider.ensure(self.public())
+
+    def test_a_refused_public_instance_says_to_connect_again(self):
+        self.assumes()
+        self.finds(None)
+        self.finds_vpc(VPC)
+        self.finds_groups(group(rule(**ANYWHERE)))
+        self.rds.add_client_error("create_db_instance", "AccessDenied", "no")
+
+        with self.assertRaisesRegex(DatabaseProviderError, "press Connect AWS again"):
+            self.provider.ensure(self.public())
+
+    def test_a_ready_one_names_no_network(self):
+        self.assumes()
+        self.finds(
+            instance(
+                PubliclyAccessible=True,
+                VpcSecurityGroups=within(GROUP),
+                DBSubnetGroup={"Subnets": [{"SubnetIdentifier": "subnet-1"}]},
+            )
+        )
+
+        found = self.provider.ensure(self.public())
+
+        self.assertEqual((found.state, found.network), ("ready", None))
+
+
+class PrivateTest(ProviderCase):
+    def test_its_own_group_sits_in_the_vpc_of_the_subnet_group(self):
+        self.assumes()
+        self.finds(None)
+        self.rds.add_response(
+            "describe_db_subnet_groups",
+            {"DBSubnetGroups": [{"VpcId": VPC}]},
+            {"DBSubnetGroupName": "apps"},
+        )
+        self.finds_groups()
+        self.makes_group()
+        self.allows(**SELF)
+        self.creates(DBSubnetGroupName="apps")
+
+        self.provider.ensure(spec(options={"subnet_group": "apps"}))
+
+    def test_without_a_vpc_it_asks_for_a_subnet_group(self):
+        self.assumes()
+        self.finds(None)
+        self.finds_vpc()
+
+        with self.assertRaisesRegex(DatabaseProviderError, "name a DB subnet group"):
+            self.provider.ensure(SPEC)
+
+    def test_it_answers_the_network_a_function_joins(self):
+        self.assumes()
+        self.finds(
+            instance(
+                VpcSecurityGroups=within("sg-0a1", "sg-0b2"),
+                DBSubnetGroup={
+                    "Subnets": [
+                        {"SubnetIdentifier": "subnet-1"},
+                        {"SubnetIdentifier": "subnet-2"},
+                    ]
+                },
+            )
+        )
+
+        found = self.provider.status(spec(options={"region": "sa-east-1"}))
+
+        self.assertEqual(
+            found.network,
+            Network(
+                "aws-vpc", "sa-east-1", ("subnet-1", "subnet-2"), ("sg-0a1", "sg-0b2")
+            ),
+        )
+
+
+class OwnGroupTest(ProviderCase):
+    def setUp(self):
+        super().setUp()
+        self.provider.sleep = mock.Mock()
+        self.assumes()
+        self.finds(None)
+        self.finds_vpc(VPC)
+
+    def test_a_group_left_without_its_rule_gets_it(self):
+        self.finds_groups(group())
+        self.allows(**SELF)
+        self.creates()
+
+        self.provider.ensure(SPEC)
+
+    def test_only_the_missing_part_of_the_rule_is_added(self):
+        self.finds_groups(group(rule(IpRanges=[{"CidrIp": "0.0.0.0/0"}])))
+        self.allows(Ipv6Ranges=[{"CidrIpv6": "::/0"}])
+        self.creates(PubliclyAccessible=True)
+
+        self.provider.ensure(spec(access="public"))
+
+    def test_one_left_with_wider_rules_is_replaced(self):
+        self.finds_groups(group(rule(**ANYWHERE)))
+        self.drops_group()
+        self.makes_group()
+        self.allows(IpRanges=[{"CidrIp": "203.0.113.7/32"}])
+        self.creates(PubliclyAccessible=True)
+
+        self.provider.ensure(spec(access="public", sources=("203.0.113.7/32",)))
+
+    def test_one_with_wider_rules_in_use_is_kept_and_refused(self):
+        self.finds_groups(group(rule(**ANYWHERE)))
+
+        for _ in range(3):
+            self.ec2.add_client_error("delete_security_group", "DependencyViolation")
+
+        with self.assertRaisesRegex(DatabaseProviderError, "other rules"):
+            self.provider.ensure(SPEC)
+
+    def test_a_group_of_someone_else_is_never_touched(self):
+        for tags in ([], [{"Key": "Name", "Value": NAME}]):
+            with self.subTest(tags=tags):
+                self.finds_groups(group(Tags=tags))
+
+                with self.assertRaisesRegex(DatabaseProviderError, "did not create"):
+                    self.provider.ensure(SPEC)
+
+                self.finds(None)
+                self.finds_vpc(VPC)
+
+        self.finds_groups(group(rule(**SELF)))
+        self.creates()
+        self.provider.ensure(SPEC)
+
+    def test_a_group_and_a_rule_another_call_made_first_are_used(self):
+        self.finds_groups()
+        self.ec2.add_client_error("create_security_group", "InvalidGroup.Duplicate")
+        self.finds_groups(group())
+        self.ec2.add_client_error(
+            "authorize_security_group_ingress", "InvalidPermission.Duplicate"
+        )
+        self.creates()
+
+        self.provider.ensure(SPEC)
+
+    def test_a_group_another_call_made_that_is_not_seen_yet_is_tried_again(self):
+        self.finds_groups()
+        self.ec2.add_client_error("create_security_group", "InvalidGroup.Duplicate")
+        self.finds_groups()
+
+        with self.assertRaisesRegex(DatabaseProviderError, "try again"):
+            self.provider.ensure(SPEC)
+
+    def test_a_new_group_aws_does_not_find_yet_is_waited_for(self):
+        self.finds_groups()
+        self.makes_group()
+        self.ec2.add_client_error(
+            "authorize_security_group_ingress", "InvalidGroup.NotFound"
+        )
+        self.allows(**SELF)
+        self.creates()
+
+        self.provider.ensure(SPEC)
+
+        self.provider.sleep.assert_called_once()
+
+    def test_a_refused_group_says_to_connect_again(self):
+        self.finds_groups()
+        self.ec2.add_client_error("create_security_group", "UnauthorizedOperation")
+
+        with self.assertRaisesRegex(DatabaseProviderError, "press Connect AWS again"):
+            self.provider.ensure(SPEC)
+
+
+class DeleteOwnGroupTest(ProviderCase):
+    def setUp(self):
+        super().setUp()
+        self.assumes()
+        self.provider.sleep = mock.Mock()
+
+    def deletes(self) -> None:
+        self.rds.add_response(
+            "delete_db_instance",
+            {},
+            {
+                "DBInstanceIdentifier": NAME,
+                "SkipFinalSnapshot": False,
+                "FinalDBSnapshotIdentifier": ANY,
+            },
+        )
+
+    def in_use(self) -> None:
+        for _ in range(3):
+            self.ec2.add_client_error("delete_security_group", "DependencyViolation")
+
+    def test_the_instance_leaves_the_group_before_both_go(self):
+        self.finds(instance(VpcSecurityGroups=within(GROUP)))
+        self.finds_groups(group(), vpc="")
+        self.finds_default()
+        self.protects(False, DEFAULT)
+        self.finds(
+            instance(DeletionProtection=False, VpcSecurityGroups=within(GROUP, DEFAULT))
+        )
+        self.finds(
+            instance(DeletionProtection=False, VpcSecurityGroups=within(DEFAULT))
+        )
+        self.deletes()
+        self.finds_groups(group(), vpc="")
+        self.drops_group()
+
+        self.provider.delete(spec(external_ref=NAME))
+
+        self.provider.sleep.assert_called_once()
+
+    def test_a_refused_delete_gets_its_protection_and_groups_back(self):
+        self.finds(instance(VpcSecurityGroups=within(GROUP, "sg-0a1")))
+        self.finds_groups(group(), vpc="")
+        self.finds_default()
+        self.protects(False, DEFAULT)
+        self.finds(
+            instance(DeletionProtection=False, VpcSecurityGroups=within(DEFAULT))
+        )
+        self.rds.add_client_error("delete_db_instance", "SnapshotQuotaExceeded")
+        self.protects(True, GROUP, "sg-0a1")
+
+        with self.assertRaisesRegex(DatabaseProviderError, "SnapshotQuotaExceeded"):
+            self.provider.delete(SPEC)
+
+    def test_an_interrupted_delete_goes_on_and_a_refusal_still_gives_the_group_back(
+        self,
+    ):
+        self.finds(
+            instance(DeletionProtection=False, VpcSecurityGroups=within(DEFAULT))
+        )
+        self.finds_groups(group(), vpc="")
+        self.finds_default()
+        self.rds.add_client_error("delete_db_instance", "SnapshotQuotaExceeded")
+        self.protects(True, GROUP)
+
+        with self.assertRaises(DatabaseProviderError):
+            self.provider.delete(SPEC)
+
+    def test_a_group_still_in_use_stays_and_goes_when_deleted_again(self):
+        self.finds(instance(VpcSecurityGroups=within(GROUP)))
+        self.finds_groups(group(), vpc="")
+        self.finds_default()
+        self.protects(False, DEFAULT)
+        self.finds(
+            instance(DeletionProtection=False, VpcSecurityGroups=within(DEFAULT))
+        )
+        self.deletes()
+        self.finds_groups(group(), vpc="")
+        self.in_use()
+
+        with self.assertRaisesRegex(
+            DatabaseProviderError, f"is gone, but .*{GROUP}.*delete the database again"
+        ):
+            self.provider.delete(SPEC)
+
+        self.finds(None)
+        self.finds_groups(group(), vpc="")
+        self.drops_group()
+        self.provider.delete(SPEC)
+
+    def test_a_group_someone_else_made_is_kept(self):
+        self.finds(None)
+        self.finds_groups(group(Tags=[]), vpc="")
+
+        self.provider.delete(SPEC)
+
+    def test_a_group_already_gone_is_not_an_error(self):
+        self.finds(None)
+        self.finds_groups(group(), vpc="")
+        self.ec2.add_client_error("delete_security_group", "InvalidGroup.NotFound")
+
+        self.provider.delete(SPEC)
+
+
+class ReachTest(unittest.TestCase):
+    LAMBDA = Origin("aws/lambda", joins="aws-vpc")
+    AMPLIFY = Origin("aws/amplify")
+
+    def provider(self, **settings: str) -> RdsProvider:
+        return RdsProvider({"account": ACCOUNT, **settings})
+
+    def test_a_public_one_is_reached_from_anywhere(self):
+        for origin in (self.LAMBDA, self.AMPLIFY, Origin()):
+            self.assertTrue(self.provider().reach("public", origin).ok)
+
+    def test_a_private_one_only_by_what_joins_its_vpc(self):
+        joined = self.provider().reach("private", self.LAMBDA)
+        refused = self.provider().reach("private", self.AMPLIFY)
+
+        self.assertTrue(joined.ok)
+        self.assertIn("NAT gateway", joined.detail)
+        self.assertFalse(refused.ok)
+        self.assertIn("aws/amplify", refused.detail)
+
+    def test_public_is_preferred_unless_the_connection_names_a_network(self):
+        networked = self.provider(subnet_group="apps")
+
+        self.assertEqual(self.provider().preferred([self.LAMBDA]), "public")
+        self.assertEqual(networked.preferred([self.LAMBDA]), "private")
+        self.assertEqual(networked.preferred([self.LAMBDA, self.AMPLIFY]), "public")
+
+    def test_a_public_one_settles_without_the_network_of_the_connection(self):
+        self.assertEqual(
+            self.provider(**NETWORK).settle("public", {}),
+            {"region": "us-east-1", "instance_class": "db.t4g.micro"},
+        )
 
 
 class CheckTest(ProviderCase):
@@ -554,7 +1012,9 @@ class ConnectTemplateTest(unittest.TestCase):
                 else load.construct_sequence(node, deep=True)
             ),
         )
-        role = yaml.load(text, loader)["Resources"]["DatabasesRole"]["Properties"]
+        template = yaml.load(text, loader)
+        role = template["Resources"]["DatabasesRole"]["Properties"]
+        self.version = template["Outputs"]["TemplateVersion"]["Value"]
         self.trust = role["AssumeRolePolicyDocument"][0]
         policy = role["Policies"][0]["PolicyDocument"]
         self.statements = {found["Sid"]: found for found in policy["Statement"]}
@@ -566,44 +1026,99 @@ class ConnectTemplateTest(unittest.TestCase):
         self.assertNotIn("StringLike", self.trust)
 
     def test_one_organization_never_writes_another_organizations_databases(self):
+        unscoped = {
+            "ReadNetwork",
+            "CreateWithDefaultGroups",
+            "CreateGroupsInAnyVpc",
+            "TagGroupsAsTheyAreCreated",
+            "RdsServiceRole",
+        }
+
         for sid, statement in self.statements.items():
-            resources = statement["Resource"]
-            resources = [resources] if isinstance(resources, str) else resources
             tagged = statement.get("Condition", {}).get("StringEquals", {})
 
-            if sid in {"CheckNetwork", "CreateWithDefaultGroups", "RdsServiceRole"}:
+            if sid in unscoped:
                 continue
 
             with self.subTest(sid):
-                for resource in resources:
+                for resource in self.listed(statement["Resource"]):
                     if ":snapshot:" in resource:
                         continue
 
                     self.assertTrue(
                         "ap-${Installation}-${OrganizationHash}-*" in resource
                         or "aws:ResourceTag/action-platform:organization" in tagged
+                        or "aws:RequestTag/action-platform:organization" in tagged
                     )
 
-    def test_an_instance_is_created_only_private_and_encrypted(self):
-        found = self.statements["CreatePrivateEncrypted"]["Condition"]["Bool"]
-
+    def test_an_instance_is_created_only_encrypted(self):
         self.assertEqual(
-            found, {"rds:StorageEncrypted": "true", "rds:PubliclyAccessible": "false"}
+            self.statements["CreateEncrypted"]["Condition"]["Bool"],
+            {"rds:StorageEncrypted": "true"},
         )
 
-    def test_nothing_changes_the_network_and_writes_stay_on_own_names(self):
+    def test_only_the_platforms_own_groups_are_written(self):
+        written = {
+            action: sid
+            for sid, statement in self.statements.items()
+            for action in self.listed(statement["Action"])
+            if action.startswith("ec2:") and not action.startswith("ec2:Describe")
+        }
+        managed = "action-platform:managed-by"
+        organization = "action-platform:organization"
+        name = "ap-${Installation}-${OrganizationHash}-*"
+        own = self.statements["OwnGroups"]["Condition"]
+        made = self.statements["CreateOwnGroups"]["Condition"]
+        tagged = self.statements["TagGroupsAsTheyAreCreated"]["Condition"]
+
+        self.assertEqual(
+            set(written),
+            {
+                "ec2:CreateSecurityGroup",
+                "ec2:CreateTags",
+                "ec2:AuthorizeSecurityGroupIngress",
+                "ec2:DeleteSecurityGroup",
+            },
+        )
+        self.assertEqual(
+            own,
+            {
+                "StringEquals": {
+                    f"aws:ResourceTag/{managed}": "action-platform",
+                    f"aws:ResourceTag/{organization}": "Organization",
+                },
+                "StringLike": {"aws:ResourceTag/Name": name},
+            },
+        )
+        self.assertEqual(
+            made,
+            {
+                "StringEquals": {
+                    f"aws:RequestTag/{managed}": "action-platform",
+                    f"aws:RequestTag/{organization}": "Organization",
+                },
+                "StringLike": {"aws:RequestTag/Name": name},
+            },
+        )
+        self.assertEqual(
+            tagged, {"StringEquals": {"ec2:CreateAction": "CreateSecurityGroup"}}
+        )
+        self.assertEqual(self.version, "3")
+
+    def test_no_action_is_a_wildcard_and_writes_stay_on_own_names(self):
         for sid, statement in self.statements.items():
-            actions = statement["Action"]
-            resources = statement["Resource"]
-            actions = [actions] if isinstance(actions, str) else actions
-            resources = [resources] if isinstance(resources, str) else resources
-
             with self.subTest(sid):
-                self.assertFalse(any("*" in action for action in actions))
-
-                for action in actions:
-                    if action.startswith("ec2:"):
-                        self.assertTrue(action.startswith("ec2:Describe"))
+                self.assertFalse(
+                    any("*" in action for action in self.listed(statement["Action"]))
+                )
 
                 if sid in {"DeleteOwnDatabases", "FinalSnapshot", "TagOwnDatabases"}:
-                    self.assertTrue(all(":ap-${Installation}-" in r for r in resources))
+                    self.assertTrue(
+                        all(
+                            ":ap-${Installation}-" in r
+                            for r in self.listed(statement["Resource"])
+                        )
+                    )
+
+    def listed(self, value: Any) -> list[str]:
+        return [value] if isinstance(value, str) else value

@@ -1,37 +1,53 @@
-"""The values the platform hands the deployed function (`AP_RUNTIME_TOKEN`, `AP_API_URL`) as template parameters `sam deploy` reads from a file only the deploy's user can read, removed once the deploy ends: never on the command line, in the job log or in an error."""
+"""The values the platform hands the deployed function (`AP_RUNTIME_TOKEN`, `AP_API_URL`, `DATABASE_URL`) as template parameters `sam deploy` reads from a file only the deploy's user can read, removed once the deploy ends: never on the command line, in the job log or in an error."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
+import secrets
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
 PARAMETERS = {"AP_RUNTIME_TOKEN": "ApRuntimeToken", "AP_API_URL": "ApApiUrl"}
 
 
-def parameters(variables: dict[str, str]) -> dict[str, str]:
-    """The template parameter each known variable becomes; any other variable is left out."""
-    return {
-        PARAMETERS[name]: value
-        for name, value in variables.items()
-        if name in PARAMETERS
-    }
+VARIABLE = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+
+
+class Unpatchable(ValueError):
+    """The template has Lambda functions but no place the handed variables can go."""
+
+
+def parameter(variable: str) -> str:
+    """The template parameter `variable` becomes: letters and digits only, one per name."""
+    known = PARAMETERS.get(variable)
+
+    if known:
+        return known
+
+    if not VARIABLE.fullmatch(variable):
+        raise Unpatchable(f"{variable!r} is not a name Lambda takes for a variable")
+
+    words = "".join(word.capitalize() for word in variable.split("_"))
+    digest = hashlib.sha256(variable.encode()).hexdigest()[:6]
+
+    return f"ApEnv{words}{digest}"
+
+
+def parameters(variables: Mapping[str, str]) -> dict[str, str]:
+    """The template parameter each variable becomes, with its value."""
+    return {parameter(name): value for name, value in variables.items()}
 
 
 SERVERLESS = "AWS::Serverless::Function"
 RAW = "AWS::Lambda::Function"
 BUILT = Path(".aws-sam") / "build" / "template.yaml"
-DECLARATIONS = {
-    "ApRuntimeToken": {"Type": "String", "Default": "", "NoEcho": True},
-    "ApApiUrl": {"Type": "String", "Default": ""},
-}
-
-
-class Unpatchable(ValueError):
-    """The template has Lambda functions but no place the runtime variables can go."""
+PLAIN = {"AP_API_URL"}
+HANDED = "AP_HANDED"
 
 
 def _intrinsic(value: dict) -> bool:
@@ -55,13 +71,22 @@ def _section(parent: dict, key: str, where: str) -> dict:
     return value
 
 
-def _variables(owner: dict, where: str) -> None:
+def _declaration(variable: str) -> dict:
+    declaration = {"Type": "String", "Default": ""}
+
+    if variable in PLAIN:
+        return declaration
+
+    return {**declaration, "NoEcho": True}
+
+
+def _variables(owner: dict, where: str, names: Iterable[str]) -> None:
     variables = _section(
         _section(owner, "Environment", where), "Variables", f"{where}.Environment"
     )
 
-    for variable, name in PARAMETERS.items():
-        variables.setdefault(variable, {"Ref": name})
+    for name in names:
+        variables.setdefault(name, {"Ref": parameter(name)})
 
 
 def functions(template: dict) -> dict[str, str]:
@@ -78,33 +103,36 @@ def functions(template: dict) -> dict[str, str]:
     }
 
 
-def inject(template: dict) -> list[str]:
-    """`template` with the runtime parameters and the functions' variables added where absent, an app's own declarations kept; the functions it covers."""
+def inject(template: dict, names: Iterable[str]) -> list[str]:
+    """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers. SAM functions also get a random mark, so a deploy that changes only values publishes the version their alias serves."""
     found = functions(template)
+    names = list(names)
 
     if not found:
         return []
 
     declared = _section(template, "Parameters", "template")
 
-    for name, declaration in DECLARATIONS.items():
-        declared.setdefault(name, dict(declaration))
+    for name in names:
+        declared.setdefault(parameter(name), _declaration(name))
 
     if SERVERLESS in found.values():
         globals_ = _section(template, "Globals", "template")
-        _variables(_section(globals_, "Function", "Globals"), "Globals.Function")
+        function = _section(globals_, "Function", "Globals")
+        _variables(function, "Globals.Function", names)
+        function["Environment"]["Variables"][HANDED] = secrets.token_hex(8)
 
     for name, kind in found.items():
         if kind != RAW:
             continue
 
         properties = _section(template["Resources"][name], "Properties", name)
-        _variables(properties, f"{name}.Properties")
+        _variables(properties, f"{name}.Properties", names)
 
     return sorted(found)
 
 
-def patch(path: Path) -> list[str]:
+def patch(path: Path, names: Iterable[str]) -> list[str]:
     """The built template at `path` rewritten with `inject`; it holds references only, never a value."""
     from samcli.yamlhelper import yaml_dump, yaml_parse
 
@@ -118,7 +146,7 @@ def patch(path: Path) -> list[str]:
     if not isinstance(template, dict):
         raise Unpatchable(f"{path.name} is not a mapping")
 
-    covered = inject(template)
+    covered = inject(template, names)
 
     if covered:
         path.write_text(yaml_dump(template), encoding="utf-8")

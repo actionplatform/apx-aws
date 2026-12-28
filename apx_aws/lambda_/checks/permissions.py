@@ -9,6 +9,7 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.lambda_.abc import Readiness
 from apx_aws.lambda_.checks.credentials import CredentialsCheck
+from apx_aws.lambda_.deploy.network import DEPLOYER_ACTIONS, KIND
 from apx_aws.lambda_.deploy.spec import Spec
 from apx_aws.shared.abc import Access
 from apx_aws.shared.naming.arn import role_of
@@ -16,7 +17,7 @@ from apx_aws.shared.naming.labels import PREFIX_TAG
 from apx_aws.shared.runtime import shell
 
 COMPANION_TAG = "AwsSamCliCompanionStack"
-NEWER_ROLE = "it updates the deploy role in place with what this release needs, such as ECR for image functions"
+NEWER_ROLE = "it updates the deploy role in place with what this release needs, such as ECR for image functions or EC2 for functions in a VPC"
 
 Statement = tuple[list[str], list[str]]
 
@@ -79,6 +80,11 @@ def statements_of(spec: Spec, account: str, region: str) -> list[Statement]:
 
     if layers:
         wanted.append((["lambda:GetLayerVersion"], layers))
+
+    network = getattr(spec.context, "network", None)
+
+    if network is not None and network.kind == KIND:
+        wanted.append((list(DEPLOYER_ACTIONS), ["*"]))
 
     if spec.connected and not spec.named_function:
         execution = f"arn:aws:iam::{account}:role{spec.connected.role_path}{spec.stack}-ApiFunctionRole"

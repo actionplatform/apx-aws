@@ -5,9 +5,12 @@ Credentials, in order: `role_arn` under `[deploy]`; the organization's connected
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from action_platform.abc import DeployTarget
+from action_platform.abc.network import Origin
 from action_platform.core.context import Check, Context, DeployResult, Diagnosis
 from action_platform.core.exception import DeployError
 from action_platform.core.language_runtime import RuntimeVersion
@@ -69,6 +72,11 @@ class AmplifyTarget(DeployTarget):
     @classmethod
     def pin_runtime(cls, root: Path, runtime: str) -> list[str]:
         return pin(root, runtime)
+
+    @classmethod
+    def origin(cls, options: Mapping[str, Any], env: Mapping[str, str]) -> Origin:
+        """Amplify's own network: no VPC to join and no fixed address."""
+        return Origin(target=cls.name)
 
     def spec(self, ctx: Context) -> Spec:
         return Spec.of(ctx, self.options)

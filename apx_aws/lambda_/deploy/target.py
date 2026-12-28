@@ -5,13 +5,17 @@ Credentials, in order: `role_arn` under `[deploy]` — the target assumes that r
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
+from typing import Any
 
 from action_platform.abc import DeployTarget, ObserveDriver, TargetOperations
+from action_platform.abc.network import Origin
 from action_platform.core.context import Check, Context, DeployResult, Diagnosis
 from action_platform.plugins import machine_env
 
 from apx_aws.lambda_.deploy.deployment import Deployment
 from apx_aws.lambda_.deploy.maintenance import Maintenance
+from apx_aws.lambda_.deploy.network import KIND
 from apx_aws.lambda_.deploy.operations import LambdaOperations
 from apx_aws.lambda_.deploy.parts import Parts
 from apx_aws.lambda_.deploy.pruner import VersionPruner
@@ -69,8 +73,13 @@ class LambdaTarget(Resolution, DeployTarget):
         )
         self._workload: dict[str, str] = {}
 
+    @classmethod
+    def origin(cls, options: Mapping[str, Any], env: Mapping[str, str]) -> Origin:
+        """No fixed address; a deploy that carries a VPC puts the functions in it."""
+        return Origin(target=cls.name, joins=KIND)
+
     def environment(self, ctx: Context, variables: dict[str, str]) -> None:
-        """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`); kept in memory, never logged."""
+        """What the platform hands the function on the next deploy only (`AP_RUNTIME_TOKEN`, `AP_API_URL`, `DATABASE_URL`); kept in memory, never logged."""
         self._workload = dict(variables)
 
     def operations(self) -> TargetOperations:
