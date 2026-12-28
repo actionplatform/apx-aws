@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.18.0 — 2026-12-28
+
+### Features
+- **rds:** close early public databases and warn about a VPC in another region (#226)
+- **lambda:** write the runtime variables of a target a CI job deploys (#186) (#222)
+
+### Bug Fixes
+- **lambda:** refuse a stack that publishes its own Lambda versions before the hand-over (#232) (#237)
+- **lambda:** finish a stuck rollback before a CI job deploys (#233) (#238)
+- **lambda:** publish the handed variables when the code hash is fixed (#231) (#236)
+- **lambda:** refuse a release whose functions do not use the runtime parameters (#230) (#235)
+- **lambda:** read every resource of the stack when looking for refused roles (#229) (#234)
+- **lambda:** finish a rollback stopped by an older role boundary (#210) (#223)
+- **account:** do not call the account connected when the keys were not read (#217) (#224)
+
 ## v1.17.1 — 2026-12-28
 
 ### Bug Fixes
