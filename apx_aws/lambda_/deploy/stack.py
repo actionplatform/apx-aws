@@ -13,6 +13,9 @@ from apx_aws.shared.runtime import shell
 FAILED_CREATION = ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED")
 REVIEW = "REVIEW_IN_PROGRESS"
 UNFINISHED = (REVIEW, "CREATE_FAILED", *FAILED_CREATION)
+STUCK_ROLLBACK = "UPDATE_ROLLBACK_FAILED"
+BOUNDARY_REFUSED = "iam:PutRolePermissionsBoundary"
+ROLE_RESOURCE = "AWS::IAM::Role"
 FAILED_OPERATION = ("CREATE_FAILED", "UPDATE_FAILED")
 FUNCTION_RESOURCE = "AWS::Lambda::Function"
 DOMAIN_RESOURCES = ("AWS::ApiGatewayV2::DomainName", "AWS::ApiGateway::DomainName")
@@ -67,6 +70,44 @@ class CloudFormationStack(Stack):
         ]
         logger.info("stack %s kept %s: deleting it without them", stack, stuck)
         self._delete(retain=stuck)
+
+    def held_boundaries(self) -> list[str]:
+        try:
+            rows = self._resources()
+        except DeployError:
+            return []
+
+        return [
+            row["LogicalResourceId"]
+            for row in rows
+            if row.get("ResourceType") == ROLE_RESOURCE
+            and row.get("ResourceStatus") == "UPDATE_FAILED"
+            and BOUNDARY_REFUSED in row.get("ResourceStatusReason", "")
+        ]
+
+    def finish_rollback(self) -> None:
+        """The deploy role may set only its organization's boundary, so a rollback to an older one stops the stack in UPDATE_ROLLBACK_FAILED; the roles are skipped and the next update sets the same boundary again."""
+        if self.status() != STUCK_ROLLBACK:
+            return
+
+        held = self.held_boundaries()
+
+        if not held:
+            return
+
+        stack = self.spec.stack
+        logger.info("stack %s is %s: finishing without %s", stack, STUCK_ROLLBACK, held)
+        self._aws(
+            "cloudformation",
+            "continue-update-rollback",
+            "--stack-name",
+            stack,
+            "--resources-to-skip",
+            *held,
+        )
+        self._aws(
+            "cloudformation", "wait", "stack-rollback-complete", "--stack-name", stack
+        )
 
     def failure(self) -> str | None:
         """The FAILED events of the latest operation, oldest first — the first one is usually the cause, the rest its rollback."""
