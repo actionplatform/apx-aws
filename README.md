@@ -219,7 +219,7 @@ Nothing to configure. Every deploy the platform runs hands the function `AP_RUNT
 
 A target that a CI job deploys (`run_by` other than `platform`) is the exception. Before the job starts, the target updates the scope's live template with the same parameters, variables and mark, every other parameter kept; the job's `sam deploy` then keeps the previous value of those its template declares. It needs:
 
-- `ApRuntimeToken` and `ApApiUrl` declared in the release's `template.yaml` and referenced in the functions' environment as `AP_RUNTIME_TOKEN` and `AP_API_URL`, and the same for the `ApEnv…` parameter of any other variable (the refusal names it); a release without them is refused, because its `sam deploy` would drop the values;
+- `ApRuntimeToken` and `ApApiUrl` declared in the release's `template.yaml` and referenced in the environment of every function, on its own or under `Globals`, as `AP_RUNTIME_TOKEN` and `AP_API_URL`, and the same for the `ApEnv…` parameter of any other variable (the refusal names it); a release without them is refused, because its `sam deploy` would drop the values;
 - a live template of at most 51,200 bytes, the size CloudFormation takes inline;
 - a stack that already exists: the job creates it once, before the app enables platform secrets;
 - an AWS identity that may update that stack and its resources: `role_arn` on the target, or the connected account, whose role reaches only the stacks named `ap-<org>--<app>--<scope>`.

@@ -79,7 +79,7 @@ class Handover:
         self._aws("wait", "stack-update-complete", "--stack-name", stack)
 
     def _released(self, variables: dict[str, str]) -> bool:
-        """Whether the release has a function to hand `variables` to; refused when its template does not declare their parameters, since the job's `sam deploy` would drop them."""
+        """Whether the release has a function to hand `variables` to; refused when its template does not declare their parameters or a function does not use them, since the job's `sam deploy` would drop them."""
         template = self._parsed(self.spec.template.text)
 
         if not workload.functions(template):
@@ -95,6 +95,19 @@ class Handover:
         if missing:
             raise DeployError(
                 f"{TEMPLATE} does not declare {', '.join(missing)}: the job that deploys {self.spec.stack} would drop what the platform hands; declare them under Parameters and reference them in the functions' environment"
+            )
+
+        unused = workload.unused(template, variables)
+
+        if unused:
+            listed = "; ".join(
+                f"{function}: "
+                + ", ".join(f"{name} from {workload.parameter(name)}" for name in names)
+                for function, names in unused.items()
+            )
+
+            raise DeployError(
+                f"{TEMPLATE} declares the parameters but its functions do not use them, so the job that deploys {self.spec.stack} would drop what the platform hands; set these variables in their environment, or once under Globals: {listed}"
             )
 
         return True
