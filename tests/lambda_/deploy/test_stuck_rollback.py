@@ -64,7 +64,10 @@ class StuckRollbackTest(unittest.TestCase):
             return json.dumps({"Stacks": [{"StackStatus": self.status}]})
 
         if action == "describe-stack-resources":
-            return json.dumps({"StackResources": self.resources})
+            return json.dumps({"StackResources": self.resources[:100]})
+
+        if action == "list-stack-resources":
+            return json.dumps({"StackResourceSummaries": self.resources})
 
         if action == "wait":
             self.status = "UPDATE_ROLLBACK_COMPLETE"
@@ -105,6 +108,13 @@ class StuckRollbackTest(unittest.TestCase):
             actions.index(["sam", "deploy", "--no-confirm-changeset"]),
         )
 
+    def test_a_refused_role_after_the_first_hundred_resources_is_found(self):
+        self.resources = [CANCELLED] * 120 + [ROLE]
+
+        self.assertTrue(self.check().ok)
+        self.assertTrue(self.deploy().ok)
+        self.assertIn("ApiRole", self.continued()[0])
+
     def test_any_other_stuck_rollback_is_left_alone(self):
         self.resources = [OTHER_ROLE, CANCELLED]
         self.deploy()
@@ -136,7 +146,7 @@ class StuckRollbackTest(unittest.TestCase):
         self.resources = [OTHER_ROLE]
         self.assertFalse(self.check().ok)
 
-        self.refuse = "describe-stack-resources"
+        self.refuse = "list-stack-resources"
         self.assertFalse(self.check().ok)
 
 
