@@ -221,6 +221,7 @@ A target that a CI job deploys (`run_by` other than `platform`) is the exception
 
 - `ApRuntimeToken` and `ApApiUrl` declared in the release's `template.yaml` and referenced in the functions' environment as `AP_RUNTIME_TOKEN` and `AP_API_URL`, and the same for the `ApEnv…` parameter of any other variable (the refusal names it); a release without them is refused, because its `sam deploy` would drop the values;
 - a live template of at most 51,200 bytes, the size CloudFormation takes inline;
+- a live template without `AWS::Lambda::Version` resources and without an `AWS::Lambda::Alias` fixed on a version: they would keep serving the old values, so publish with `AutoPublishAlias` on an `AWS::Serverless::Function`;
 - a stack that already exists: the job creates it once, before the app enables platform secrets;
 - an AWS identity that may update that stack and its resources: `role_arn` on the target, or the connected account, whose role reaches only the stacks named `ap-<org>--<app>--<scope>`.
 

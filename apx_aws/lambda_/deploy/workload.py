@@ -45,6 +45,9 @@ def parameters(variables: Mapping[str, str]) -> dict[str, str]:
 
 SERVERLESS = "AWS::Serverless::Function"
 RAW = "AWS::Lambda::Function"
+VERSION = "AWS::Lambda::Version"
+ALIAS = "AWS::Lambda::Alias"
+LATEST = "$LATEST"
 BUILT = Path(".aws-sam") / "build" / "template.yaml"
 PLAIN = {"AP_API_URL"}
 HANDED = "AP_HANDED"
@@ -101,6 +104,29 @@ def functions(template: dict) -> dict[str, str]:
         for name, resource in resources.items()
         if isinstance(resource, dict) and resource.get("Type") in (SERVERLESS, RAW)
     }
+
+
+def _fixed(alias: dict, template: dict) -> bool:
+    """Whether `alias` serves a version named by a number or a parameter, which no update of the function moves."""
+    served = (alias.get("Properties") or {}).get("FunctionVersion")
+
+    if isinstance(served, dict):
+        return served.get("Ref") in (template.get("Parameters") or {})
+
+    return served != LATEST
+
+
+def pinned(template: dict) -> list[str]:
+    """The versions the template publishes by itself and the aliases fixed on one: what they serve keeps the variables it was published with, whatever the function gets."""
+    return sorted(
+        name
+        for name, resource in template["Resources"].items()
+        if isinstance(resource, dict)
+        and (
+            resource.get("Type") == VERSION
+            or (resource.get("Type") == ALIAS and _fixed(resource, template))
+        )
+    )
 
 
 def inject(template: dict, names: Iterable[str]) -> list[str]:

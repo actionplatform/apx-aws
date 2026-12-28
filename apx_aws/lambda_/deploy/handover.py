@@ -122,6 +122,13 @@ class Handover:
                 f"stack {self.spec.stack} has no Lambda function to hand the platform's variables to"
             )
 
+        pinned = workload.pinned(template)
+
+        if pinned:
+            raise DeployError(
+                f"stack {self.spec.stack} publishes its Lambda versions by itself ({', '.join(pinned)}), so they would keep serving the old variables: use AWS::Serverless::Function with AutoPublishAlias instead of those resources"
+            )
+
         text = json.dumps(template, default=str, separators=(",", ":"))
 
         if len(text.encode("utf-8")) > BODY_MAX:

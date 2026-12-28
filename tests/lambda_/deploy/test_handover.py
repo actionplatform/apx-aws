@@ -41,6 +41,20 @@ DECLARED = BARE.replace(
 Resources:""",
 )
 NO_FUNCTION = "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"
+VERSIONED = """Resources:
+  Api:
+    Type: AWS::Lambda::Function
+  ApiVersion:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref Api
+  Live:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName: !Ref Api
+      FunctionVersion: !GetAtt ApiVersion.Version
+"""
 TOKEN = "apsr_s3cr3t-value"
 URL = "https://platform.example.com"
 VARIABLES = {"AP_RUNTIME_TOKEN": TOKEN, "AP_API_URL": URL}
@@ -54,6 +68,17 @@ HANDED_MARK = workload.HANDED
 
 def without_template(request: dict) -> dict:
     return {key: value for key, value in request.items() if key != "TemplateBody"}
+
+
+def aliased(served: str) -> str:
+    """The live template with an alias that serves `served`."""
+    return f"""{BARE}  Live:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName: !Ref Api
+      FunctionVersion: {served}
+"""
 
 
 class HandoverTest(unittest.TestCase):
@@ -225,6 +250,26 @@ class HandoverTest(unittest.TestCase):
     def test_a_live_template_without_a_function_is_refused(self):
         with self.assertRaisesRegex(DeployError, "has no Lambda function"):
             self.apply(parameters=("Stage",), live=NO_FUNCTION)
+
+    def test_a_live_template_that_publishes_its_own_versions_is_refused(self):
+        with self.assertRaisesRegex(DeployError, "by itself \\(ApiVersion\\)"):
+            self.apply(live=VERSIONED)
+
+        self.assertNotIn("update-stack", self.actions())
+
+    def test_an_alias_fixed_on_a_version_is_refused(self):
+        for served in ("'3'", "3", "!Ref Stage"):
+            with self.subTest(served), self.assertRaisesRegex(DeployError, "Live"):
+                self.apply(live=aliased(served))
+
+        self.assertNotIn("update-stack", self.actions())
+
+    def test_an_alias_that_follows_the_function_is_kept(self):
+        for served in ("$LATEST", "!GetAtt Api.Version.Version"):
+            with self.subTest(served):
+                self.apply(live=aliased(served))
+
+        self.assertEqual(len(self.requests), 2)
 
     def test_a_release_without_a_function_updates_nothing(self):
         self.apply(release=NO_FUNCTION)
