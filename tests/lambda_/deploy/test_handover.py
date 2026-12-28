@@ -31,7 +31,7 @@ Resources:
       Handler: app.handler
       Role: !GetAtt Role.Arn
 """
-DECLARED = BARE.replace(
+UNUSED = BARE.replace(
     "Resources:",
     """  ApRuntimeToken:
     Type: String
@@ -40,6 +40,19 @@ DECLARED = BARE.replace(
     Type: String
 Resources:""",
 )
+GLOBALS = """Globals:
+  Function:
+    Environment:
+      Variables:
+        AP_RUNTIME_TOKEN: !Ref ApRuntimeToken
+        AP_API_URL: !Sub "${ApApiUrl}/v1"
+"""
+DECLARED = UNUSED + GLOBALS
+WORKER = """  Worker:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: worker.handler
+"""
 NO_FUNCTION = "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"
 TOKEN = "apsr_s3cr3t-value"
 URL = "https://platform.example.com"
@@ -211,6 +224,18 @@ class HandoverTest(unittest.TestCase):
             self.apply(release=BARE)
 
         self.assertNotIn("update-stack", self.actions())
+
+    def test_a_release_that_declares_them_without_using_them_is_refused(self):
+        with self.assertRaisesRegex(DeployError, "Api: AP_RUNTIME_TOKEN from ApRunt"):
+            self.apply(release=UNUSED)
+
+        self.assertEqual(self.requests, [])
+
+    def test_a_function_that_misses_what_the_others_use_is_named(self):
+        with self.assertRaisesRegex(DeployError, "Globals: Worker: AP_RUNTIME_TOKEN"):
+            self.apply(release=UNUSED + WORKER + GLOBALS)
+
+        self.assertEqual(self.requests, [])
 
     def test_a_missing_stack_is_refused(self):
         with self.assertRaisesRegex(DeployError, "shop-dev was not found"):
