@@ -31,6 +31,7 @@ from apx_aws.lambda_.checks.tooling import DockerCheck, ToolCheck
 from apx_aws.lambda_.deploy.sam import HINT
 from apx_aws.lambda_.deploy.spec import Spec
 from apx_aws.shared.abc import Access
+from apx_aws.shared.account.keys import fix_for
 
 if TYPE_CHECKING:
     from apx_aws.lambda_.deploy.target import LambdaTarget
@@ -104,7 +105,9 @@ class ReadinessGates:
                     CredentialsCheck.id,
                     False,
                     str(e),
-                    fix="connect the AWS account in the AWS Lambda plugin",
+                    fix=fix_for(
+                        str(e), "connect the AWS account in the AWS Lambda plugin"
+                    ),
                 )
             )
 

@@ -10,6 +10,7 @@ from apx_aws.amplify.checks.credentials import CredentialsCheck
 from apx_aws.amplify.checks.permissions import PermissionsCheck
 from apx_aws.amplify.deploy.session import access_of, hosting_of
 from apx_aws.amplify.deploy.spec import Spec
+from apx_aws.shared.account.keys import fix_for
 
 
 def account_checks(ctx: Context, spec: Spec) -> list[Check]:
@@ -23,7 +24,10 @@ def account_checks(ctx: Context, spec: Spec) -> list[Check]:
                 CredentialsCheck.id,
                 False,
                 str(e),
-                fix="connect the AWS account under Settings › Plugins (AWS Amplify or AWS Lambda)",
+                fix=fix_for(
+                    str(e),
+                    "connect the AWS account under Settings › Plugins (AWS Amplify or AWS Lambda)",
+                ),
             )
         ]
 

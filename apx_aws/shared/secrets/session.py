@@ -9,6 +9,7 @@ from action_platform.core.assume_role import AUDIENCE, denied, subject_of
 from action_platform.core.secrets import Identity, SecretBackendError
 from botocore.exceptions import BotoCoreError, ClientError
 
+from apx_aws.shared.account.keys import explained, patiently
 from apx_aws.shared.account.session import key_from
 from apx_aws.shared.naming.installation import own_role
 
@@ -55,7 +56,7 @@ def refused(text: str) -> bool:
 
 def refusal(text: str, token: str, role: str) -> str:
     if not refused(text):
-        return f"STS could not assume {role}: {text}"
+        return f"STS could not assume {role}: {explained(text)}"
 
     return (
         f"{role} does not trust the token's sub {subject_of(token) or '(none)'}: "
@@ -130,11 +131,13 @@ class AssumedRole:
         return RoleRefused(refusal(text, token, tried), denial)
 
     def _assume(self, sts: Any, role: str, token: str) -> dict[str, str]:
-        answer = sts.assume_role_with_web_identity(
-            RoleArn=role,
-            RoleSessionName=SESSION_NAME,
-            WebIdentityToken=token,
-            DurationSeconds=DURATION,
+        answer = patiently(
+            lambda: sts.assume_role_with_web_identity(
+                RoleArn=role,
+                RoleSessionName=SESSION_NAME,
+                WebIdentityToken=token,
+                DurationSeconds=DURATION,
+            )
         )
         found = answer.get("Credentials") or {}
 

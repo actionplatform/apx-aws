@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from action_platform.core.assume_role import denied, subject_of
@@ -10,6 +11,7 @@ from action_platform.database_provider import DatabaseProviderError
 from botocore.exceptions import BotoCoreError, ClientError
 
 from apx_aws.rds.settings import RdsSettings
+from apx_aws.shared.account.keys import explained, patiently
 from apx_aws.shared.account.session import AUDIENCE, key_from, organization_of
 from apx_aws.shared.naming.grants import RDS, Grant
 
@@ -108,12 +110,7 @@ class AssumedRole:
 
         for index, role in enumerate(roles):
             try:
-                answer = sts.assume_role_with_web_identity(
-                    RoleArn=role,
-                    RoleSessionName=SESSION_NAME,
-                    WebIdentityToken=self.token,
-                    DurationSeconds=DURATION,
-                )
+                answer = patiently(partial(self._ask, sts, role))
             except (BotoCoreError, ClientError) as e:
                 if denied(f"AssumeRoleWithWebIdentity {e}") and index + 1 < len(roles):
                     continue
@@ -131,9 +128,17 @@ class AssumedRole:
 
         raise RoleRefused("the connection names no role to assume")
 
+    def _ask(self, sts: Any, role: str) -> dict[str, Any]:
+        return sts.assume_role_with_web_identity(
+            RoleArn=role,
+            RoleSessionName=SESSION_NAME,
+            WebIdentityToken=self.token,
+            DurationSeconds=DURATION,
+        )
+
     def _refusal(self, role: str, text: str) -> str:
         if not denied(f"AssumeRoleWithWebIdentity {text}"):
-            return f"STS could not assume {role}: {text}"
+            return f"STS could not assume {role}: {explained(text)}"
 
         return (
             f"{role} does not trust the token's sub {subject_of(self.token) or '(none)'}: "
