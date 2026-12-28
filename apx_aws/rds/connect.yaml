@@ -192,6 +192,7 @@ Resources:
                 Action:
                   - ec2:AuthorizeSecurityGroupIngress
                   - ec2:DeleteSecurityGroup
+                  - ec2:RevokeSecurityGroupIngress
                 Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:security-group/*"
                 Condition:
                   StringEquals:
@@ -210,7 +211,7 @@ Resources:
 Outputs:
   TemplateVersion:
     Description: Bumped when the role's policy changes; update the stack when it is behind the plugin's
-    Value: "3"
+    Value: "4"
   DatabasesRoleArn:
     Description: The role the platform assumes; the connection takes this account's ID
     Value: !GetAtt DatabasesRole.Arn

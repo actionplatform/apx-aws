@@ -516,8 +516,8 @@ class LambdaTargetTest(unittest.TestCase):
                 "cloudformation describe-stacks": {
                     "Stacks": [{"StackStatus": "UPDATE_COMPLETE", "Outputs": []}]
                 },
-                "cloudformation describe-stack-resources": {
-                    "StackResources": [
+                "cloudformation list-stack-resources": {
+                    "StackResourceSummaries": [
                         {"ResourceType": "AWS::Lambda::Function"},
                         {"ResourceType": "AWS::DynamoDB::Table"},
                         {"ResourceType": "AWS::Lambda::Function"},
@@ -539,8 +539,8 @@ class LambdaTargetTest(unittest.TestCase):
                 "cloudformation describe-stacks": {
                     "Stacks": [{"StackStatus": "UPDATE_COMPLETE", "Outputs": []}]
                 },
-                "cloudformation describe-stack-resources": {
-                    "StackResources": [
+                "cloudformation list-stack-resources": {
+                    "StackResourceSummaries": [
                         {
                             "ResourceType": "AWS::ApiGatewayV2::DomainName",
                             "PhysicalResourceId": "api.example.com",
@@ -564,7 +564,7 @@ class LambdaTargetTest(unittest.TestCase):
             [
                 "aws",
                 "cloudformation",
-                "describe-stack-resources",
+                "list-stack-resources",
                 "--stack-name",
                 "shop-dev",
             ],

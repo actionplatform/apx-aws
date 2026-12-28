@@ -9,6 +9,8 @@ from unittest import mock
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from samcli.yamlhelper import yaml_parse
+from samtranslator.parser.parser import Parser
+from samtranslator.translator.translator import Translator
 
 from apx_aws.lambda_.deploy import deployment as target_module
 from apx_aws.lambda_.deploy import workload
@@ -90,6 +92,25 @@ MARK = "5f0c"
 MARKED = {**REFS, workload.HANDED: MARK}
 
 
+FIXED_HASH = f"""Transform: AWS::Serverless-2016-10-31
+Resources:
+  Api:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.handler
+      Runtime: python3.13
+      CodeUri: s3://bucket/key
+      AutoPublishAlias: live
+      AutoPublishCodeSha256: {"a" * 64}
+"""
+
+
+def translated(template: dict) -> dict:
+    """The resources SAM makes of `template`."""
+    with mock.patch.dict(os.environ, {"AWS_DEFAULT_REGION": "us-east-1"}):
+        return Translator({}, Parser()).translate(template, {})["Resources"]
+
+
 class MarkedCase(unittest.TestCase):
     def setUp(self):
         self.enterContext(
@@ -151,6 +172,21 @@ class InjectTest(MarkedCase):
             template["Resources"]["Api"]["Properties"]["Role"],
             {"Fn::GetAtt": ["Role", "Arn"]},
         )
+
+    def test_a_fixed_code_hash_does_not_hold_the_version_back(self):
+        published = []
+
+        for mark in ("5f0c", "9a1b"):
+            template = yaml_parse(FIXED_HASH)
+
+            with mock.patch.object(workload.secrets, "token_hex", return_value=mark):
+                workload.inject(template, VARIABLES)
+
+            resources = translated(template)
+            alias = resources["ApiAliaslive"]["Properties"]["FunctionVersion"]
+            published.append(alias["Fn::GetAtt"][0])
+
+        self.assertNotEqual(*published)
 
     def test_existing_globals_keep_their_own_variables(self):
         template, _ = self.injected(GLOBALS)
@@ -215,6 +251,69 @@ class InjectTest(MarkedCase):
                 raise DeployError("sam deploy failed")
 
         self.assertFalse(path.exists())
+
+
+class UnusedTest(unittest.TestCase):
+    NAMES = ("AP_API_URL",)
+
+    def unused(self, own: object = None, inherited: object = None, **resource):
+        template = {
+            "Globals": {"Function": {"Environment": {"Variables": inherited}}},
+            "Resources": {
+                "Api": {
+                    "Type": workload.SERVERLESS,
+                    "Properties": {"Environment": {"Variables": own}},
+                    **resource,
+                }
+            },
+        }
+
+        return workload.unused(template, self.NAMES)
+
+    def test_a_reference_at_any_depth_uses_the_parameter(self):
+        for value in (
+            {"Ref": "ApApiUrl"},
+            {"Fn::Sub": "${ApApiUrl}/v1"},
+            {"Fn::Sub": ["${ApApiUrl}/${Path}", {"Path": "v1"}]},
+            {"Fn::Sub": ["${Url}/v1", {"Url": {"Ref": "ApApiUrl"}}]},
+            {"Fn::If": ["Prod", {"Ref": "ApApiUrl"}, "https://dev.example.com"]},
+        ):
+            with self.subTest(value):
+                self.assertEqual(self.unused({"AP_API_URL": value}), {})
+                self.assertEqual(self.unused(inherited={"AP_API_URL": value}), {})
+
+    def test_anything_else_does_not(self):
+        for variables in (
+            None,
+            {},
+            {"OTHER": {"Ref": "ApApiUrl"}},
+            {"AP_API_URL": "ApApiUrl"},
+            {"AP_API_URL": {"Ref": "Other"}},
+            {"AP_API_URL": {"Fn::Sub": "${!ApApiUrl}"}},
+        ):
+            with self.subTest(variables):
+                self.assertEqual(self.unused(variables), {"Api": ["AP_API_URL"]})
+
+    def test_the_value_of_the_function_wins_over_the_inherited_one(self):
+        inherited = {"AP_API_URL": {"Ref": "ApApiUrl"}}
+
+        self.assertEqual(
+            self.unused({"AP_API_URL": "https://own.example.com"}, inherited),
+            {"Api": ["AP_API_URL"]},
+        )
+
+    def test_a_function_that_inherits_nothing_needs_its_own(self):
+        inherited = {"AP_API_URL": {"Ref": "ApApiUrl"}}
+
+        for alone in (
+            {"IgnoreGlobals": "*"},
+            {"IgnoreGlobals": ["Environment"]},
+            {"Type": workload.RAW},
+        ):
+            with self.subTest(alone):
+                self.assertEqual(
+                    self.unused(inherited=inherited, **alone), {"Api": ["AP_API_URL"]}
+                )
 
 
 class EnvironmentTest(MarkedCase):

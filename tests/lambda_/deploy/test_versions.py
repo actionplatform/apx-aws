@@ -85,10 +85,10 @@ class PruneDeployTest(unittest.TestCase):
         if name and name not in self.functions:
             raise shell.DeployError("ResourceNotFoundException")
 
-        if key == "cloudformation describe-stack-resources":
+        if key == "cloudformation list-stack-resources":
             return json.dumps(
                 {
-                    "StackResources": [
+                    "StackResourceSummaries": [
                         {
                             "ResourceType": "AWS::Lambda::Function",
                             "PhysicalResourceId": f,

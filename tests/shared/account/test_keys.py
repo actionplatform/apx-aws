@@ -145,6 +145,7 @@ class FixTest(KeysCase):
             self.assertTrue(check.fix.startswith(fix), check.fix)
 
     def test_the_fix_names_the_keys_only_when_they_were_not_read(self):
+        self.assertNotIn("connected", keys.fix_for(REFUSED, "other"))
         self.assertIn("jwks.json", keys.fix_for(REFUSED, "other"))
         self.assertEqual(keys.fix_for("AccessDenied", "other"), "other")
 

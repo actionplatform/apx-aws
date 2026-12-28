@@ -19,6 +19,7 @@ ANYWHERE = ("0.0.0.0/0", "::/0")
 GONE = {"InvalidGroup.NotFound"}
 EXISTS = {"InvalidGroup.Duplicate"}
 HAS_RULE = {"InvalidPermission.Duplicate"}
+NO_RULE = {"InvalidPermission.NotFound"}
 IN_USE = {"DependencyViolation", "InvalidGroup.InUse"}
 ATTEMPTS = 3
 Rule = tuple[str, int | None, int | None, str]
@@ -140,6 +141,22 @@ class Groups:
 
         return group_id
 
+    def narrow(self, group: Mapping[str, Any], blocks: Sequence[str]) -> None:
+        """Let `blocks` in, then close the rules that let any address in; a group already closed stays as it is."""
+        group_id = str(group["GroupId"])
+        rules = rules_in(group)
+        held = {source for *place, source in rules if place == ["tcp", PORT, PORT]}
+        missing = [block for block in blocks if block not in held]
+        opened = [s for s in ANYWHERE if s in held and s not in blocks]
+
+        if not opened:
+            return
+
+        if missing:
+            self._allow(group_id, missing)
+
+        self._revoke(group_id, opened)
+
     def delete(self, group: Mapping[str, Any]) -> None:
         """Delete the group; GroupInUse when something still uses it."""
         group_id = str(group["GroupId"])
@@ -232,6 +249,15 @@ class Groups:
                     raise failure("AuthorizeSecurityGroupIngress", group_id, e) from e
 
             self.sleep(INTERVAL)
+
+    def _revoke(self, group_id: str, sources: Sequence[str]) -> None:
+        try:
+            self.ec2.revoke_security_group_ingress(
+                GroupId=group_id, IpPermissions=[permission_of(sources)]
+            )
+        except (BotoCoreError, ClientError) as e:
+            if code_of(e) not in NO_RULE:
+                raise failure("RevokeSecurityGroupIngress", group_id, e) from e
 
     def _find(self, name: str, vpc: str = "") -> list[dict[str, Any]]:
         filters = [{"Name": "group-name", "Values": [name]}]

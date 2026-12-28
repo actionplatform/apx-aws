@@ -27,6 +27,14 @@ class Stack(ABC):
         """Delete a stack left by a first creation that failed, so the deploy can create it again."""
 
     @abstractmethod
+    def held_boundaries(self) -> list[str]:
+        """The execution roles, by logical id, whose older boundary a rollback was refused to put back; empty for any other stuck rollback."""
+
+    @abstractmethod
+    def finish_rollback(self) -> None:
+        """Complete a rollback stopped by `held_boundaries`, those roles left with the boundary they have, so the deploy can update the stack."""
+
+    @abstractmethod
     def rollback(self) -> None: ...
 
     @abstractmethod

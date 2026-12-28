@@ -14,7 +14,7 @@ PAUSES = (1.0, 3.0, 6.0)
 UNREAD = ("Couldn't retrieve verification key", "IDPCommunicationError")
 TEMPORARY = "AWS could not read the platform's signing keys, which is usually temporary"
 CHECK_AGAIN = (
-    "check again in a minute: the AWS account is connected. If it keeps failing, "
+    "check again in a minute: AWS did not refuse the role. If it keeps failing, "
     "make sure <platform address>/.well-known/jwks.json answers from the internet"
 )
 

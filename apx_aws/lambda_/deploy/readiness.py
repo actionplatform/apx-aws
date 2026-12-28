@@ -12,6 +12,7 @@ from apx_aws.lambda_.checks.credentials import (
     CredentialsCheck,
     RegionCheck,
 )
+from apx_aws.lambda_.checks.network import NetworkCheck
 from apx_aws.lambda_.checks.permissions import PermissionsCheck
 from apx_aws.lambda_.checks.runtime import RuntimeCheck
 from apx_aws.lambda_.checks.stack import (
@@ -74,6 +75,10 @@ class ReadinessGates:
                 return checks, False
 
         checks.append(AliasCheck().run(spec))
+        network = NetworkCheck().run(spec)
+
+        if network is not None:
+            checks.append(network)
 
         for optional in (ArchitectureCheck(), RuntimeCheck()):
             found = optional.run(spec)
@@ -155,6 +160,6 @@ class ReadinessGates:
         parts = self.target.parts(spec, access)
 
         return [
-            StackStateCheck(parts.stack).run(spec),
+            StackStateCheck(parts.stack, recovers=False).run(spec),
             TemplateValidCheck(parts.sam).run(spec),
         ]

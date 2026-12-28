@@ -64,13 +64,15 @@ A stack made before (`action-platform-connect`, `action-platform-secrets`, `acti
 
 Run **Connect AWS** again for each connection, once per organization: AWS Lambda, AWS Amplify (its own stack now, even for the same account), AWS SSM Parameter Store and Amazon RDS.
 
-Two connections need it for the databases of `aws-rds`, even when their stack is already the organization's own (the command then updates it in place):
+Amazon RDS and AWS Lambda need it for the databases of `aws-rds`, even when their stack is already the organization's own (the command then updates it in place):
 
 | Connection | `TemplateVersion` | Needed for | Works without it |
 |------------|-------------------|------------|------------------|
 | Amazon RDS | `3` | new public databases, and new private ones without `security_groups` given | databases that exist, and new private ones with `security_groups` |
+| Amazon RDS | `4` | closing a public database that was opened to any address before its app had a fixed one | everything else: the database stays open to any address, with its password and TLS |
 | AWS Lambda | `14` | a function that joins the VPC of a private database created from 1.17.0 on | every other deploy, one of an app with an older private database included |
 
+- **A Lambda app deployed before** takes the organization's boundary on its next deploy. When that deploy fails, CloudFormation cannot put the older boundary back and leaves the stack in `UPDATE_ROLLBACK_FAILED`. Deploy again: the target finishes the rollback, the execution role keeping the organization's boundary, and then updates the stack.
 - **Secrets in Parameter Store** are not moved. A value written before is read from its old path with the older role until it is written again. Keep the old secrets stack until every secret has been written again.
 - **Databases** are not renamed. The new role reaches an existing instance through its `action-platform:organization` tag.
 - Before deleting an old stack, check that the OIDC provider is not one of its resources that CloudFormation would delete: the new roles trust it.
@@ -155,13 +157,13 @@ Deleting a database turns deletion protection off, takes the final snapshot `<in
 | Security group | one of its own: TCP 5432 from the app's fixed addresses, or **from any address** (`0.0.0.0/0` and `::/0`) when the app has none | the `security_groups` given, else one of its own that lets its members in on TCP 5432 |
 | Reached from | anywhere the group allows | an `aws/lambda` app: the deploy puts its functions in the VPC of a database created from 1.17.0 on |
 
-Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. The addresses are read once, when the database is created: a change of the app's addresses afterwards does not change the group.
+Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. A database opened to any address before its app had a fixed one is closed to the app's addresses after the next deploy that ships every target of the scope: the provider lets those addresses in and then removes only the two rules open to any address. That needs `TemplateVersion` 4 of the connection's stack; with an older one the database stays open until **Connect AWS** is pressed again. A later change of fixed addresses does not change the group.
 
 The group of a database is named after its instance and tagged like it. The provider never changes a security group or a rule it did not create, and creates no subnet, route or NAT gateway. When something still uses the group while the database is deleted, the database goes, the group stays and the platform says so: delete the database again once nothing uses it. A Lambda function keeps using the group until neither it nor any of its published versions is in the VPC, and AWS then takes up to 20 minutes to let go.
 
 ### Functions in the VPC of a private database
 
-A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. The platform hands the network only for databases created from 1.17.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any. It hands none to a target it does not deploy itself: an app deployed by a CI run does not join, so give it a public database or declare the `VpcConfig` in its template.
+A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region: readiness warns when they are not, and the deploy fails. The platform hands the network only for databases created from 1.17.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any. It hands none to a target it does not deploy itself: an app deployed by a CI run does not join, so give it a public database or declare the `VpcConfig` in its template.
 
 - A function in a VPC has no outbound internet unless its subnets route through a NAT gateway, which the platform does not create. The deploy logs a warning.
 - The functions take the subnets of the instance, 16 at most and spread over their zones, without the ones in `use1-az3`, which AWS says not to use with Lambda, and its security groups, 5 at most. With `security_groups` of your own, one of them must let its own members in on TCP 5432, as the VPC's default group does.
@@ -191,7 +193,7 @@ The `rds-database` role writes only instances and snapshots named `ap-<key>-<org
 | `rds:ModifyDBInstance`, `rds:DeleteDBInstance` | the names above, tagged as managed by the platform; modify only switches deletion protection and, around a deletion, the security groups |
 | `rds:DescribeDBSubnetGroups`, `ec2:DescribeSecurityGroups`, `ec2:DescribeVpcs` | read only |
 | `ec2:CreateSecurityGroup`, `ec2:CreateTags` | named `ap-<key>-<org hash>-*` and tagged as managed by the platform for the organization; tags only as the group is created |
-| `ec2:AuthorizeSecurityGroupIngress`, `ec2:DeleteSecurityGroup` | the groups with that name and those tags |
+| `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:DeleteSecurityGroup` | the groups with that name and those tags |
 | `iam:CreateServiceLinkedRole` | `AWSServiceRoleForRDS`, which the first instance of an account needs |
 
 ## Layout
@@ -213,7 +215,15 @@ apx_aws/
 
 ## Runtime token on aws/lambda
 
-Nothing to configure. Every deploy the platform runs hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`, and `DATABASE_URL` when the scope has a database: after `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, a `NoEcho` one named `ApEnv…` for each other variable, and the environment variables to the built template (never to the tracked `template.yaml`), and `sam deploy` reads the values from a private file removed after the deploy, never from the command line. SAM functions also get `AP_HANDED`, a random mark, so each deploy publishes the version their alias serves with the values it handed. A template that already declares them keeps its own. Needs SAM CLI 1.157 or later.
+Nothing to configure. Every deploy the platform runs hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`, and `DATABASE_URL` when the scope has a database: after `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, a `NoEcho` one named `ApEnv…` for each other variable, and the environment variables to the built template (never to the tracked `template.yaml`), and `sam deploy` reads the values from a private file removed after the deploy, never from the command line. SAM functions also get `AP_HANDED`, a random mark, so each deploy publishes the version their alias serves with the values it handed. For the same reason `AutoPublishCodeSha256` is left out of the template that is deployed: SAM would name the version from it alone and keep the alias on the old values. A template that already declares them keeps its own. Needs SAM CLI 1.157 or later.
+
+A target that a CI job deploys (`run_by` other than `platform`) is the exception. Before the job starts, the target updates the scope's live template with the same parameters, variables and mark, every other parameter kept; the job's `sam deploy` then keeps the previous value of those its template declares. A stack left in `UPDATE_ROLLBACK_FAILED` by a role whose older permissions boundary could not be put back has its rollback finished first. With no variable to hand, or when the platform only observes the target, nothing runs before the job: finish the rollback yourself, with the command readiness of an observed target gives. It needs:
+
+- `ApRuntimeToken` and `ApApiUrl` declared in the release's `template.yaml` and referenced in the environment of every function, on its own or under `Globals`, as `AP_RUNTIME_TOKEN` and `AP_API_URL`, and the same for the `ApEnv…` parameter of any other variable (the refusal names it); a release without them is refused, because its `sam deploy` would drop the values;
+- a live template of at most 51,200 bytes, the size CloudFormation takes inline;
+- a release that publishes a new version: an `AWS::Lambda::Version` the live template has under the same logical id, or an `AWS::Lambda::Alias` fixed on a version, would keep serving the old values and is refused; `AutoPublishAlias` on an `AWS::Serverless::Function` publishes one on every deploy;
+- a stack that already exists: the job creates it once, before the app enables platform secrets;
+- an AWS identity that may update that stack and its resources: `role_arn` on the target, or the connected account, whose role reaches only the stacks named `ap-<org>--<app>--<scope>`.
 
 ## Development
 
