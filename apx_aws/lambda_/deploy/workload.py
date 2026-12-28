@@ -106,6 +106,67 @@ def functions(template: dict) -> dict[str, str]:
     }
 
 
+def _refers(value: object, name: str) -> bool:
+    """Whether `value` takes the parameter `name`, through `Ref` or `Fn::Sub`, at any depth."""
+    if isinstance(value, list):
+        return any(_refers(item, name) for item in value)
+
+    if not isinstance(value, dict):
+        return False
+
+    if value.get("Ref") == name:
+        return True
+
+    text = value.get("Fn::Sub")
+
+    if isinstance(text, list) and text:
+        text = text[0]
+
+    if isinstance(text, str) and f"${{{name}}}" in text:
+        return True
+
+    return any(_refers(item, name) for item in value.values())
+
+
+def _declared_variables(owner: object) -> dict:
+    """The `Environment.Variables` of `owner`; empty when they are absent or not a mapping."""
+    for key in ("Environment", "Variables"):
+        owner = owner.get(key) if isinstance(owner, dict) else None
+
+    return owner if isinstance(owner, dict) else {}
+
+
+def _inherited_variables(template: dict, resource: dict) -> dict:
+    """What `Globals` gives the environment of `resource`: nothing for a raw function or one that ignores it."""
+    ignored = resource.get("IgnoreGlobals") or []
+
+    if resource["Type"] != SERVERLESS or ignored == "*" or "Environment" in ignored:
+        return {}
+
+    return _declared_variables((template.get("Globals") or {}).get("Function"))
+
+
+def unused(template: dict, names: Iterable[str]) -> dict[str, list[str]]:
+    """By function, the variables of `names` its environment, `Globals` included, does not take from their parameter."""
+    names = list(names)
+    found = {}
+
+    for function in functions(template):
+        resource = template["Resources"][function]
+        variables = {
+            **_inherited_variables(template, resource),
+            **_declared_variables(resource.get("Properties")),
+        }
+        missing = [
+            name for name in names if not _refers(variables.get(name), parameter(name))
+        ]
+
+        if missing:
+            found[function] = missing
+
+    return found
+
+
 def inject(template: dict, names: Iterable[str]) -> list[str]:
     """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers. SAM functions also get a random mark, so a deploy that changes only values publishes the version their alias serves."""
     found = functions(template)

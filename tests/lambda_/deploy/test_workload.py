@@ -217,6 +217,69 @@ class InjectTest(MarkedCase):
         self.assertFalse(path.exists())
 
 
+class UnusedTest(unittest.TestCase):
+    NAMES = ("AP_API_URL",)
+
+    def unused(self, own: object = None, inherited: object = None, **resource):
+        template = {
+            "Globals": {"Function": {"Environment": {"Variables": inherited}}},
+            "Resources": {
+                "Api": {
+                    "Type": workload.SERVERLESS,
+                    "Properties": {"Environment": {"Variables": own}},
+                    **resource,
+                }
+            },
+        }
+
+        return workload.unused(template, self.NAMES)
+
+    def test_a_reference_at_any_depth_uses_the_parameter(self):
+        for value in (
+            {"Ref": "ApApiUrl"},
+            {"Fn::Sub": "${ApApiUrl}/v1"},
+            {"Fn::Sub": ["${ApApiUrl}/${Path}", {"Path": "v1"}]},
+            {"Fn::Sub": ["${Url}/v1", {"Url": {"Ref": "ApApiUrl"}}]},
+            {"Fn::If": ["Prod", {"Ref": "ApApiUrl"}, "https://dev.example.com"]},
+        ):
+            with self.subTest(value):
+                self.assertEqual(self.unused({"AP_API_URL": value}), {})
+                self.assertEqual(self.unused(inherited={"AP_API_URL": value}), {})
+
+    def test_anything_else_does_not(self):
+        for variables in (
+            None,
+            {},
+            {"OTHER": {"Ref": "ApApiUrl"}},
+            {"AP_API_URL": "ApApiUrl"},
+            {"AP_API_URL": {"Ref": "Other"}},
+            {"AP_API_URL": {"Fn::Sub": "${!ApApiUrl}"}},
+        ):
+            with self.subTest(variables):
+                self.assertEqual(self.unused(variables), {"Api": ["AP_API_URL"]})
+
+    def test_the_value_of_the_function_wins_over_the_inherited_one(self):
+        inherited = {"AP_API_URL": {"Ref": "ApApiUrl"}}
+
+        self.assertEqual(
+            self.unused({"AP_API_URL": "https://own.example.com"}, inherited),
+            {"Api": ["AP_API_URL"]},
+        )
+
+    def test_a_function_that_inherits_nothing_needs_its_own(self):
+        inherited = {"AP_API_URL": {"Ref": "ApApiUrl"}}
+
+        for alone in (
+            {"IgnoreGlobals": "*"},
+            {"IgnoreGlobals": ["Environment"]},
+            {"Type": workload.RAW},
+        ):
+            with self.subTest(alone):
+                self.assertEqual(
+                    self.unused(inherited=inherited, **alone), {"Api": ["AP_API_URL"]}
+                )
+
+
 class EnvironmentTest(MarkedCase):
     def setUp(self):
         super().setUp()

@@ -31,7 +31,7 @@ Resources:
       Handler: app.handler
       Role: !GetAtt Role.Arn
 """
-DECLARED = BARE.replace(
+UNUSED = BARE.replace(
     "Resources:",
     """  ApRuntimeToken:
     Type: String
@@ -40,6 +40,19 @@ DECLARED = BARE.replace(
     Type: String
 Resources:""",
 )
+GLOBALS = """Globals:
+  Function:
+    Environment:
+      Variables:
+        AP_RUNTIME_TOKEN: !Ref ApRuntimeToken
+        AP_API_URL: !Sub "${ApApiUrl}/v1"
+"""
+DECLARED = UNUSED + GLOBALS
+WORKER = """  Worker:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: worker.handler
+"""
 NO_FUNCTION = "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"
 VERSION = """  ApiVersion:
     Type: AWS::Lambda::Version
@@ -63,13 +76,13 @@ def without_template(request: dict) -> dict:
 
 def aliased(served: str) -> str:
     """The release with an alias that serves `served`."""
-    return f"""{DECLARED}  Live:
+    return f"""{UNUSED}  Live:
     Type: AWS::Lambda::Alias
     Properties:
       Name: live
       FunctionName: !Ref Api
       FunctionVersion: {served}
-"""
+{GLOBALS}"""
 
 
 class HandoverTest(unittest.TestCase):
@@ -228,6 +241,18 @@ class HandoverTest(unittest.TestCase):
 
         self.assertNotIn("update-stack", self.actions())
 
+    def test_a_release_that_declares_them_without_using_them_is_refused(self):
+        with self.assertRaisesRegex(DeployError, "Api: AP_RUNTIME_TOKEN from ApRunt"):
+            self.apply(release=UNUSED)
+
+        self.assertEqual(self.requests, [])
+
+    def test_a_function_that_misses_what_the_others_use_is_named(self):
+        with self.assertRaisesRegex(DeployError, "Globals: Worker: AP_RUNTIME_TOKEN"):
+            self.apply(release=UNUSED + WORKER + GLOBALS)
+
+        self.assertEqual(self.requests, [])
+
     def test_a_missing_stack_is_refused(self):
         with self.assertRaisesRegex(DeployError, "shop-dev was not found"):
             self.apply(refuse="describe-stacks")
@@ -244,14 +269,14 @@ class HandoverTest(unittest.TestCase):
 
     def test_a_version_the_release_keeps_is_refused(self):
         with self.assertRaisesRegex(DeployError, "keeps ApiVersion on a Lambda"):
-            self.apply(release=DECLARED + VERSION, live=BARE + VERSION)
+            self.apply(release=UNUSED + VERSION + GLOBALS, live=BARE + VERSION)
 
         self.assertNotIn("update-stack", self.actions())
 
     def test_a_release_that_publishes_another_version_is_accepted(self):
         renamed = VERSION.replace("ApiVersion", "ApiVersion2")
 
-        for release in (DECLARED, DECLARED + renamed):
+        for release in (DECLARED, UNUSED + renamed + GLOBALS):
             with self.subTest(release):
                 self.apply(release=release, live=BARE + VERSION)
 

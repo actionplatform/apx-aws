@@ -63,9 +63,7 @@ class CloudFormationStack(Stack):
 
         stuck = [
             row["LogicalResourceId"]
-            for row in self._aws(
-                "cloudformation", "describe-stack-resources", "--stack-name", stack
-            ).get("StackResources", [])
+            for row in self._resources()
             if row.get("ResourceStatus") == "DELETE_FAILED"
         ]
         logger.info("stack %s kept %s: deleting it without them", stack, stuck)
@@ -167,12 +165,13 @@ class CloudFormationStack(Stack):
         )
 
     def _resources(self) -> list[dict]:
+        """Every resource of the stack: the AWS CLI pages through `list-stack-resources`, where `describe-stack-resources` stops at 100."""
         return self._aws(
             "cloudformation",
-            "describe-stack-resources",
+            "list-stack-resources",
             "--stack-name",
             self.spec.stack,
-        ).get("StackResources", [])
+        ).get("StackResourceSummaries", [])
 
     def rollback(self) -> None:
         self._aws("cloudformation", "rollback-stack", "--stack-name", self.spec.stack)
