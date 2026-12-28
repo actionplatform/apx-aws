@@ -106,29 +106,6 @@ def functions(template: dict) -> dict[str, str]:
     }
 
 
-def _fixed(alias: dict, template: dict) -> bool:
-    """Whether `alias` serves a version named by a number or a parameter, which no update of the function moves."""
-    served = (alias.get("Properties") or {}).get("FunctionVersion")
-
-    if isinstance(served, dict):
-        return served.get("Ref") in (template.get("Parameters") or {})
-
-    return served != LATEST
-
-
-def pinned(template: dict) -> list[str]:
-    """The versions the template publishes by itself and the aliases fixed on one: what they serve keeps the variables it was published with, whatever the function gets."""
-    return sorted(
-        name
-        for name, resource in template["Resources"].items()
-        if isinstance(resource, dict)
-        and (
-            resource.get("Type") == VERSION
-            or (resource.get("Type") == ALIAS and _fixed(resource, template))
-        )
-    )
-
-
 def inject(template: dict, names: Iterable[str]) -> list[str]:
     """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers. SAM functions also get a random mark, so a deploy that changes only values publishes the version their alias serves."""
     found = functions(template)
@@ -156,6 +133,29 @@ def inject(template: dict, names: Iterable[str]) -> list[str]:
         _variables(properties, f"{name}.Properties", names)
 
     return sorted(found)
+
+
+def _fixed(alias: dict, template: dict) -> bool:
+    """Whether `alias` serves a version named by a number or a parameter, which no update of the function moves."""
+    served = (alias.get("Properties") or {}).get("FunctionVersion")
+
+    if isinstance(served, dict):
+        return served.get("Ref") in (template.get("Parameters") or {})
+
+    return served != LATEST
+
+
+def pinned(template: dict) -> list[str]:
+    """The versions the template publishes by itself and the aliases fixed on one: what they serve keeps the variables it was published with, whatever the function gets."""
+    return sorted(
+        name
+        for name, resource in template["Resources"].items()
+        if isinstance(resource, dict)
+        and (
+            resource.get("Type") == VERSION
+            or (resource.get("Type") == ALIAS and _fixed(resource, template))
+        )
+    )
 
 
 def patch(path: Path, names: Iterable[str]) -> list[str]:
