@@ -404,11 +404,11 @@ class ConnectedAccountTest(unittest.TestCase):
                     {"Stacks": [{"StackStatus": next(statuses, "UPDATE_COMPLETE")}]}
                 )
 
-            if key == "cloudformation describe-stack-resources":
+            if key == "cloudformation list-stack-resources":
                 self.calls.append([Path(args[0]).name, *args[1:]])
                 return json.dumps(
                     {
-                        "StackResources": [
+                        "StackResourceSummaries": [
                             {
                                 "LogicalResourceId": "ApiFunctionRole",
                                 "ResourceStatus": "DELETE_FAILED",
