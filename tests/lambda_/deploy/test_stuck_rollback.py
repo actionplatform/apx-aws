@@ -57,7 +57,7 @@ class StuckRollbackTest(unittest.TestCase):
         self.calls.append(call)
         action = call[2] if len(call) > 2 else ""
 
-        if action == self.refuse:
+        if self.refuse and action == self.refuse:
             raise DeployError(f"aws cloudformation failed: {action}")
 
         if action == "describe-stacks":
