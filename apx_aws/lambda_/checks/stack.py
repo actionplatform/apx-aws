@@ -7,7 +7,7 @@ from action_platform.core.exception import DeployError
 
 from apx_aws.lambda_.abc import Readiness, Stack
 from apx_aws.lambda_.deploy.spec import Spec
-from apx_aws.lambda_.deploy.stack import FAILED_CREATION, REVIEW
+from apx_aws.lambda_.deploy.stack import FAILED_CREATION, REVIEW, STUCK_ROLLBACK
 
 
 class SharedStackCheck(Readiness):
@@ -73,6 +73,17 @@ class StackStateCheck(Readiness):
                 f"{status}: empty stack from a failed first deploy; the deploy creates it",
                 severity="warning",
             )
+
+        if status == STUCK_ROLLBACK:
+            held = self.stack.held_boundaries()
+
+            if held:
+                return Check(
+                    self.id,
+                    True,
+                    f"{status}: the older boundary of {', '.join(held)} could not be put back; the deploy finishes the rollback with the current one",
+                    severity="warning",
+                )
 
         return self.settled(status)
 

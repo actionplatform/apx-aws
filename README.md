@@ -71,6 +71,7 @@ Two connections need it for the databases of `aws-rds`, even when their stack is
 | Amazon RDS | `3` | new public databases, and new private ones without `security_groups` given | databases that exist, and new private ones with `security_groups` |
 | AWS Lambda | `14` | a function that joins the VPC of a private database created from 1.17.0 on | every other deploy, one of an app with an older private database included |
 
+- **A Lambda app deployed before** takes the organization's boundary on its next deploy. When that deploy fails, CloudFormation cannot put the older boundary back and leaves the stack in `UPDATE_ROLLBACK_FAILED`. Deploy again: the target finishes the rollback, the execution role keeping the organization's boundary, and then updates the stack.
 - **Secrets in Parameter Store** are not moved. A value written before is read from its old path with the older role until it is written again. Keep the old secrets stack until every secret has been written again.
 - **Databases** are not renamed. The new role reaches an existing instance through its `action-platform:organization` tag.
 - Before deleting an old stack, check that the OIDC provider is not one of its resources that CloudFormation would delete: the new roles trust it.

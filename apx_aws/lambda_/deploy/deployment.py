@@ -53,6 +53,7 @@ class Deployment:
         parts.sam.build()
         self._reject_native(spec)
         parts.stack.clear_failed_creation()
+        parts.stack.finish_rollback()
         described = parts.stack.describe()
         network.join(spec.root / workload.BUILT, joined, outputs_of(described))
         plan = binder.plan(hostnames, parameters_of(described))
