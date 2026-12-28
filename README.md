@@ -64,11 +64,12 @@ A stack made before (`action-platform-connect`, `action-platform-secrets`, `acti
 
 Run **Connect AWS** again for each connection, once per organization: AWS Lambda, AWS Amplify (its own stack now, even for the same account), AWS SSM Parameter Store and Amazon RDS.
 
-Two connections need it for the databases of `aws-rds`, even when their stack is already the organization's own (the command then updates it in place):
+Amazon RDS and AWS Lambda need it for the databases of `aws-rds`, even when their stack is already the organization's own (the command then updates it in place):
 
 | Connection | `TemplateVersion` | Needed for | Works without it |
 |------------|-------------------|------------|------------------|
 | Amazon RDS | `3` | new public databases, and new private ones without `security_groups` given | databases that exist, and new private ones with `security_groups` |
+| Amazon RDS | `4` | closing a public database that was opened to any address before its app had a fixed one | everything else: the database stays open to any address, with its password and TLS |
 | AWS Lambda | `14` | a function that joins the VPC of a private database created from 1.17.0 on | every other deploy, one of an app with an older private database included |
 
 - **Secrets in Parameter Store** are not moved. A value written before is read from its old path with the older role until it is written again. Keep the old secrets stack until every secret has been written again.
@@ -155,13 +156,13 @@ Deleting a database turns deletion protection off, takes the final snapshot `<in
 | Security group | one of its own: TCP 5432 from the app's fixed addresses, or **from any address** (`0.0.0.0/0` and `::/0`) when the app has none | the `security_groups` given, else one of its own that lets its members in on TCP 5432 |
 | Reached from | anywhere the group allows | an `aws/lambda` app: the deploy puts its functions in the VPC of a database created from 1.17.0 on |
 
-Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. The addresses are read once, when the database is created: a change of the app's addresses afterwards does not change the group.
+Apps on `aws/lambda` and `aws/amplify` have no fixed address, so a public database for one of them is open to any address and is protected by its password and TLS. A database opened to any address before its app had a fixed one is closed to the app's addresses after the next deploy that ships every target of the scope: the provider lets those addresses in and then removes only the two rules open to any address. That needs `TemplateVersion` 4 of the connection's stack; with an older one the database stays open until **Connect AWS** is pressed again. A later change of fixed addresses does not change the group.
 
 The group of a database is named after its instance and tagged like it. The provider never changes a security group or a rule it did not create, and creates no subnet, route or NAT gateway. When something still uses the group while the database is deleted, the database goes, the group stays and the platform says so: delete the database again once nothing uses it. A Lambda function keeps using the group until neither it nor any of its published versions is in the VPC, and AWS then takes up to 20 minutes to let go.
 
 ### Functions in the VPC of a private database
 
-A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region. The platform hands the network only for databases created from 1.17.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any. It hands none to a target it does not deploy itself: an app deployed by a CI run does not join, so give it a public database or declare the `VpcConfig` in its template.
+A deploy of `aws/lambda` that carries the database's network writes `VpcConfig` into the built template, never the tracked one, for every function that declares none of its own. The function and the database must be in the same region: readiness warns when they are not, and the deploy fails. The platform hands the network only for databases created from 1.17.0 on: an app with an older private database never joins by itself and keeps the `VpcConfig` its template declares, if any. It hands none to a target it does not deploy itself: an app deployed by a CI run does not join, so give it a public database or declare the `VpcConfig` in its template.
 
 - A function in a VPC has no outbound internet unless its subnets route through a NAT gateway, which the platform does not create. The deploy logs a warning.
 - The functions take the subnets of the instance, 16 at most and spread over their zones, without the ones in `use1-az3`, which AWS says not to use with Lambda, and its security groups, 5 at most. With `security_groups` of your own, one of them must let its own members in on TCP 5432, as the VPC's default group does.
@@ -191,7 +192,7 @@ The `rds-database` role writes only instances and snapshots named `ap-<key>-<org
 | `rds:ModifyDBInstance`, `rds:DeleteDBInstance` | the names above, tagged as managed by the platform; modify only switches deletion protection and, around a deletion, the security groups |
 | `rds:DescribeDBSubnetGroups`, `ec2:DescribeSecurityGroups`, `ec2:DescribeVpcs` | read only |
 | `ec2:CreateSecurityGroup`, `ec2:CreateTags` | named `ap-<key>-<org hash>-*` and tagged as managed by the platform for the organization; tags only as the group is created |
-| `ec2:AuthorizeSecurityGroupIngress`, `ec2:DeleteSecurityGroup` | the groups with that name and those tags |
+| `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:DeleteSecurityGroup` | the groups with that name and those tags |
 | `iam:CreateServiceLinkedRole` | `AWSServiceRoleForRDS`, which the first instance of an account needs |
 
 ## Layout
