@@ -45,6 +45,9 @@ def parameters(variables: Mapping[str, str]) -> dict[str, str]:
 
 SERVERLESS = "AWS::Serverless::Function"
 RAW = "AWS::Lambda::Function"
+VERSION = "AWS::Lambda::Version"
+ALIAS = "AWS::Lambda::Alias"
+LATEST = "$LATEST"
 BUILT = Path(".aws-sam") / "build" / "template.yaml"
 PLAIN = {"AP_API_URL"}
 HANDED = "AP_HANDED"
@@ -195,6 +198,47 @@ def inject(template: dict, names: Iterable[str]) -> list[str]:
         _variables(properties, f"{name}.Properties", names)
 
     return sorted(found)
+
+
+def _follows(served: object, parameters: dict) -> bool:
+    """Whether an alias that serves `served` moves with the function: `$LATEST`, or a version some resource of the template publishes."""
+    if not isinstance(served, dict):
+        return served == LATEST
+
+    if "Fn::GetAtt" in served:
+        return True
+
+    if "Ref" in served:
+        return served["Ref"] not in parameters
+
+    branches = served.get("Fn::If")
+
+    return isinstance(branches, list) and all(
+        _follows(branch, parameters) for branch in branches[1:]
+    )
+
+
+def _of_type(template: dict, kind: str) -> dict[str, dict]:
+    resources = template.get("Resources") or {}
+
+    return {
+        name: resource.get("Properties") or {}
+        for name, resource in resources.items()
+        if isinstance(resource, dict) and resource.get("Type") == kind
+    }
+
+
+def pinned(release: dict, live: dict) -> list[str]:
+    """What keeps serving the old variables after `release` is deployed over `live`: a version both publish under one logical id, which CloudFormation leaves as it is, and an alias fixed on a version."""
+    parameters = release.get("Parameters") or {}
+    kept = _of_type(release, VERSION).keys() & _of_type(live, VERSION).keys()
+    fixed = {
+        name
+        for name, alias in _of_type(release, ALIAS).items()
+        if not _follows(alias.get("FunctionVersion"), parameters)
+    }
+
+    return sorted(kept | fixed)
 
 
 def patch(path: Path, names: Iterable[str]) -> list[str]:
