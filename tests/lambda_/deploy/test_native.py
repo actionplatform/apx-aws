@@ -16,10 +16,22 @@ SAMCONFIG = """version = 0.1
 stack_name = "shop-dev"
 region = "us-east-1"
 """
-NODE = (
-    '[project]\ntype = "web"\nstack = "node"\ntemplate = "fastify"\nlanguage = "node"\n'
-)
-PYTHON = '[project]\ntype = "web"\nstack = "python"\ntemplate = "fastapi"\nlanguage = "python"\n'
+NODE = {
+    "project": {
+        "type": "web",
+        "stack": "node",
+        "template": "fastify",
+        "language": "node",
+    }
+}
+PYTHON = {
+    "project": {
+        "type": "web",
+        "stack": "python",
+        "template": "fastapi",
+        "language": "python",
+    }
+}
 
 
 def package_lock(packages: dict) -> str:
@@ -108,13 +120,16 @@ class Files:
         return self.files.get(path)
 
 
-def release(platform: str, lock: str) -> Context:
-    ctx = Context(repo_root=Path("/nonexistent/release"), stage="dev")
+def release(configuration: dict, lock: str) -> Context:
+    ctx = Context(
+        repo_root=Path("/nonexistent/release"),
+        stage="dev",
+        configuration=configuration,
+    )
     ctx.files = Files(
         {
             "samconfig.toml": SAMCONFIG,
             "template.yaml": "Resources: {}\n",
-            "platform.toml": platform,
             "package-lock.json": lock,
         }
     )
@@ -169,7 +184,6 @@ class BuiltArtifactTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root / "samconfig.toml").write_text(SAMCONFIG)
         (self.root / "template.yaml").write_text("Resources: {}\n")
-        (self.root / "platform.toml").write_text(NODE)
         self.calls: list[list[str]] = []
 
     def deploy(self, built: list[str]):
@@ -185,7 +199,11 @@ class BuiltArtifactTest(unittest.TestCase):
             return "{}"
 
         ctx = Context(
-            repo_root=self.root, branch="develop", next_version="1.2.0", stage="dev"
+            repo_root=self.root,
+            branch="develop",
+            next_version="1.2.0",
+            stage="dev",
+            configuration=NODE,
         )
 
         with mock.patch.multiple(
