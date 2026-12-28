@@ -9,6 +9,8 @@ from unittest import mock
 from action_platform.core.context import Context
 from action_platform.core.exception import DeployError
 from samcli.yamlhelper import yaml_parse
+from samtranslator.parser.parser import Parser
+from samtranslator.translator.translator import Translator
 
 from apx_aws.lambda_.deploy import deployment as target_module
 from apx_aws.lambda_.deploy import workload
@@ -90,6 +92,25 @@ MARK = "5f0c"
 MARKED = {**REFS, workload.HANDED: MARK}
 
 
+FIXED_HASH = f"""Transform: AWS::Serverless-2016-10-31
+Resources:
+  Api:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.handler
+      Runtime: python3.13
+      CodeUri: s3://bucket/key
+      AutoPublishAlias: live
+      AutoPublishCodeSha256: {"a" * 64}
+"""
+
+
+def translated(template: dict) -> dict:
+    """The resources SAM makes of `template`."""
+    with mock.patch.dict(os.environ, {"AWS_DEFAULT_REGION": "us-east-1"}):
+        return Translator({}, Parser()).translate(template, {})["Resources"]
+
+
 class MarkedCase(unittest.TestCase):
     def setUp(self):
         self.enterContext(
@@ -151,6 +172,21 @@ class InjectTest(MarkedCase):
             template["Resources"]["Api"]["Properties"]["Role"],
             {"Fn::GetAtt": ["Role", "Arn"]},
         )
+
+    def test_a_fixed_code_hash_does_not_hold_the_version_back(self):
+        published = []
+
+        for mark in ("5f0c", "9a1b"):
+            template = yaml_parse(FIXED_HASH)
+
+            with mock.patch.object(workload.secrets, "token_hex", return_value=mark):
+                workload.inject(template, VARIABLES)
+
+            resources = translated(template)
+            alias = resources["ApiAliaslive"]["Properties"]["FunctionVersion"]
+            published.append(alias["Fn::GetAtt"][0])
+
+        self.assertNotEqual(*published)
 
     def test_existing_globals_keep_their_own_variables(self):
         template, _ = self.injected(GLOBALS)

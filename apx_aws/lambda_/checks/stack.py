@@ -49,8 +49,9 @@ class StackNameCheck(Readiness):
 class StackStateCheck(Readiness):
     id = "stack.state"
 
-    def __init__(self, stack: Stack) -> None:
+    def __init__(self, stack: Stack, recovers: bool = True) -> None:
         self.stack = stack
+        self.recovers = recovers
 
     def run(self, spec: Spec) -> Check:
         status = self.stack.status()
@@ -78,14 +79,28 @@ class StackStateCheck(Readiness):
             held = self.stack.held_boundaries()
 
             if held:
-                return Check(
-                    self.id,
-                    True,
-                    f"{status}: the older boundary of {', '.join(held)} could not be put back; the deploy finishes the rollback with the current one",
-                    severity="warning",
-                )
+                return self.stuck(spec, held)
 
         return self.settled(status)
+
+    def stuck(self, spec: Spec, held: list[str]) -> Check:
+        """The check for a rollback `held` roles stopped: a deploy the platform runs finishes it, a pipeline's own `sam deploy` does not."""
+        detail = f"{STUCK_ROLLBACK}: the older boundary of {', '.join(held)} could not be put back"
+
+        if self.recovers:
+            return Check(
+                self.id,
+                True,
+                f"{detail}; the deploy finishes the rollback with the current one",
+                severity="warning",
+            )
+
+        return Check(
+            self.id,
+            False,
+            detail,
+            fix=f"aws cloudformation continue-update-rollback --region {spec.region} --stack-name {spec.stack} --resources-to-skip {' '.join(held)}",
+        )
 
     def settled(self, status: str) -> Check:
         """The check for a status that is neither absent nor a failed first creation."""

@@ -91,9 +91,8 @@ class LambdaTarget(Resolution, DeployTarget):
         spec = self.spec(ctx)
         spec.deployable()
         access = self.credentials(ctx, spec).access(spec)
-        described = self.parts(spec, access).stack.describe()
 
-        Handover(spec, access).run(variables, described)
+        Handover(spec, access).run(variables, self.parts(spec, access).stack)
 
     def operations(self) -> TargetOperations:
         return LambdaOperations(self)

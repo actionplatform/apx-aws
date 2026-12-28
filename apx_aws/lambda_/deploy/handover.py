@@ -13,6 +13,7 @@ from typing import Any
 from action_platform.core.exception import DeployError
 from action_platform.runtime.logging import emit
 
+from apx_aws.lambda_.abc import Stack
 from apx_aws.lambda_.deploy import workload
 from apx_aws.lambda_.deploy.spec import Spec
 from apx_aws.lambda_.deploy.stack import parameters_of
@@ -29,8 +30,8 @@ class Handover:
         self.spec = spec
         self.env = access.env
 
-    def run(self, variables: dict[str, str], described: dict | None) -> None:
-        """Set `variables` on the stack `described`; ends once the update is complete."""
+    def run(self, variables: dict[str, str], live: Stack) -> None:
+        """Set `variables` on the `live` stack, a rollback the platform can finish finished first; ends once the update is complete."""
         try:
             values = workload.parameters(variables)
         except workload.Unpatchable as e:
@@ -39,13 +40,16 @@ class Handover:
             ) from None
 
         release = self._parsed(self.spec.template.text)
+        released = self._released(release, variables)
+        live.finish_rollback()
 
-        if not self._released(release, variables):
+        if not released:
             emit(f"aws/lambda: {TEMPLATE} has no Lambda function to hand variables to")
 
             return
 
         stack = self.spec.stack
+        described = live.describe()
 
         if described is None:
             raise DeployError(
