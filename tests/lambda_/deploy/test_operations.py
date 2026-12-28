@@ -610,7 +610,9 @@ class OperationsTest(unittest.TestCase):
 
         self.assertIn("cloudwatch:GetMetricStatistics", template.read_text())
 
-    def runtime_check(self, runtime: str, files: dict[str, str]):
+    def runtime_check(
+        self, runtime: str, files: dict[str, str], project: dict | None = None
+    ):
         (self.root / "template.yaml").write_text(
             f"{TEMPLATE}      Runtime: {runtime}\n"
         )
@@ -618,15 +620,14 @@ class OperationsTest(unittest.TestCase):
         for name, text in files.items():
             (self.root / name).write_text(text)
 
-        return RuntimeCheck().run(LambdaTarget().spec(self.ctx().deploy))
+        ctx = self.ctx().deploy
+        ctx.configuration = {"project": project or {}}
+
+        return RuntimeCheck().run(LambdaTarget().spec(ctx))
 
     def test_with_a_runtime_setting_the_template_must_run_it(self):
-        drift = self.runtime_check(
-            "python3.14", {"platform.toml": '[project]\nruntime = "python3.12"\n'}
-        )
-        same = self.runtime_check(
-            "python3.12", {"platform.toml": '[project]\nruntime = "python3.12"\n'}
-        )
+        drift = self.runtime_check("python3.14", {}, {"runtime": "python3.12"})
+        same = self.runtime_check("python3.12", {}, {"runtime": "python3.12"})
 
         self.assertEqual(drift.id, "runtime.template")
         self.assertTrue(drift.blocking)
@@ -671,20 +672,20 @@ class OperationsTest(unittest.TestCase):
         self.assertTrue(self.runtime_check("java25", {"build.gradle.kts": gradle}).ok)
 
     def test_readiness_checks_dotnet_against_the_sdk(self):
-        toml = '[project]\nlanguage = "csharp"\n'
+        project = {"language": "csharp"}
         newer = json.dumps({"sdk": {"version": "11.0.100"}})
         props = "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
 
-        found = self.runtime_check(
-            "provided.al2023", {"platform.toml": toml, "global.json": newer}
-        )
+        found = self.runtime_check("provided.al2023", {"global.json": newer}, project)
         self.assertFalse(found.ok)
         self.assertEqual(found.id, "runtime.dotnet")
         self.assertIn("needs .NET 11.0", found.detail)
 
         (self.root / "global.json").unlink()
         self.assertTrue(
-            self.runtime_check("provided.al2023", {"Directory.Build.props": props}).ok
+            self.runtime_check(
+                "provided.al2023", {"Directory.Build.props": props}, project
+            ).ok
         )
 
     def test_readiness_passes_an_app_that_declares_no_version(self):

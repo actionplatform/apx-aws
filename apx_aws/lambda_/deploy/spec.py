@@ -61,6 +61,11 @@ class Spec:
         )
 
     @property
+    def project(self) -> dict[str, Any]:
+        """The `[project]` table of the app's configuration, empty when it has none."""
+        return self.context.configuration.get("project") or {}
+
+    @property
     def template(self) -> Template:
         return Template(self)
 

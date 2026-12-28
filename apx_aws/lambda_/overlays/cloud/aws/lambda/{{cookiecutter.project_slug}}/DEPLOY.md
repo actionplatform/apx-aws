@@ -16,7 +16,7 @@ Ruby apps do not run on aws/lambda: native gems built on the platform's Debian w
 
 Node apps whose dependencies carry native addons do not run on aws/lambda either, for the same reason. Readiness refuses one whose lockfile shows a production package that builds native code (`hasInstallScript` in `package-lock.json`, `requiresBuild` in `pnpm-lock.yaml`) and names it; a deploy whose built artifact holds a `*.node` file stops before `sam deploy`. Deploy them with docker. Pure-JS Node apps deploy as usual.
 
-`[build] start` (or `[build] package`, `[build] main`) in `platform.toml` overrides the language's default. `ap-build` comes with the platform's worker and with the `build-<language>` images; `pip install "ap-build @ git+https://github.com/actionplatform/images-base@v0.5.0"` puts it on a machine.
+`[build] start` (or `[build] package`, `[build] main`) in the app's configuration on the platform overrides the language's default. `ap-build` comes with the platform's worker and with the `build-<language>` images; `pip install "ap-build @ git+https://github.com/actionplatform/images-base@v0.8.1"` puts it on a machine.
 
 The route is `/health` — API Gateway reserves `/ping` on `execute-api` and answers it itself.
 
@@ -27,7 +27,7 @@ Nothing to configure. On every deploy Action Platform runs, it mints a runtime t
 ## Local
 
 ```bash
-pip install aws-sam-cli "ap-build @ git+https://github.com/actionplatform/images-base@v0.5.0"
+pip install aws-sam-cli "ap-build @ git+https://github.com/actionplatform/images-base@v0.8.1"
 sam build
 sam local start-api            # http://127.0.0.1:3000/health
 sam deploy                     # dev stack
@@ -39,7 +39,8 @@ sam deploy --config-env prod   # prod stack
 `sam build` runs the `Makefile`, so it needs `make`. Without it (PowerShell, no WSL), `ap-build sam-build` leaves what `sam build` would: the same `ap-build package` under `.aws-sam/build/ApiFunction` and the built `template.yaml`. `sam deploy` and `sam local` read it as usual, and SAM zips `run.sh`/`bootstrap` as executable.
 
 ```powershell
-pip install aws-sam-cli "ap-build @ git+https://github.com/actionplatform/images-base@v0.5.0"
+pip install aws-sam-cli "ap-build @ git+https://github.com/actionplatform/images-base@v0.8.1"
+$env:AP_LANGUAGE = "{{ cookiecutter.language }}"
 ap-build sam-build
 sam local start-api            # needs Docker Desktop
 sam deploy
@@ -53,13 +54,13 @@ docker run --rm -v "${PWD}:/w" ghcr.io/actionplatform/build-<language> sam-build
 sam deploy
 ```
 
-On Windows a `[build]` line in `platform.toml` runs through `sh` when one is on PATH (Git Bash), else through `cmd`.
+On Windows a `[build]` line of the app's configuration runs through `sh` when one is on PATH (Git Bash), else through `cmd`.
 
 Through a connected AWS account the stack is named `ap-<org>--<app>--<scope>` (`Stage` takes the scope's name; a stack made before keeps its `ap-<org>-<project>-<app>-<scope>` name) and `--stack-name` is set by the target; `samconfig.toml`'s `stack_name` only matters for a deploy from a machine.
 
 ## CI
 
-`.github/workflows/deploy.yml` deploys on push: `develop` → dev, `master`/`main` → prod. Per environment: secret `AWS_DEPLOY_ROLE_ARN` (OIDC role); optional `DOMAIN_NAME` var + `DOMAIN_CERTIFICATE_ARN` secret for a custom domain. The toolchain comes from `actionplatform/ci-github/setup` (reads `platform.toml`).
+`.github/workflows/deploy.yml` deploys on push: `develop` → dev, `master`/`main` → prod. Per environment: secret `AWS_DEPLOY_ROLE_ARN` (OIDC role); optional `DOMAIN_NAME` var + `DOMAIN_CERTIFICATE_ARN` secret for a custom domain. The toolchain comes from `actionplatform/ci-github/setup` (told the language by the workflow).
 
 ## Files
 

@@ -651,13 +651,15 @@ class UnsupportedTemplateTest(unittest.TestCase):
     REASON = "gRPC needs HTTP/2 on its own port; aws/lambda behind API Gateway HTTP API serves HTTP/1.1 only — use docker"
 
     def release(self, template: str) -> Context:
-        ctx = Context(repo_root=Path("/nonexistent/release"), stage="dev")
+        ctx = Context(
+            repo_root=Path("/nonexistent/release"),
+            stage="dev",
+            configuration={
+                "project": {"type": "web", "stack": "go", "template": template}
+            },
+        )
         ctx.files = Remote(
-            {
-                "samconfig.toml": SAMCONFIG,
-                "template.yaml": "Resources: {}\n",
-                "platform.toml": f'[project]\ntype = "web"\nstack = "go"\ntemplate = "{template}"\n',
-            }
+            {"samconfig.toml": SAMCONFIG, "template.yaml": "Resources: {}\n"}
         )
 
         return ctx
@@ -691,13 +693,20 @@ class UnsupportedTemplateTest(unittest.TestCase):
         self.assertEqual(str(caught.exception), self.REASON)
 
     def ruby(self) -> Context:
-        ctx = Context(repo_root=Path("/nonexistent/release"), stage="dev")
+        ctx = Context(
+            repo_root=Path("/nonexistent/release"),
+            stage="dev",
+            configuration={
+                "project": {
+                    "type": "web",
+                    "stack": "ruby",
+                    "template": "sinatra",
+                    "language": "ruby",
+                }
+            },
+        )
         ctx.files = Remote(
-            {
-                "samconfig.toml": SAMCONFIG,
-                "template.yaml": "Resources: {}\n",
-                "platform.toml": '[project]\ntype = "web"\nstack = "ruby"\ntemplate = "sinatra"\nlanguage = "ruby"\n',
-            }
+            {"samconfig.toml": SAMCONFIG, "template.yaml": "Resources: {}\n"}
         )
 
         return ctx

@@ -27,7 +27,7 @@ AMPLIFY_LIMITS = (Limit("Amplify app name", 255),)
 
 @dataclass(frozen=True)
 class Options:
-    """What `[deploy]` in platform.toml passes to the target."""
+    """What `[deploy]` in the app's configuration passes to the target."""
 
     region: str = DEFAULT_REGION
     role_arn: str | None = None

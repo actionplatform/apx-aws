@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -88,15 +87,8 @@ class Template:
 
     @property
     def language(self) -> str:
-        """`[project] language` in platform.toml, empty when it names none."""
-        try:
-            found = tomllib.loads(self.spec.files.read_text("platform.toml") or "")
-        except tomllib.TOMLDecodeError:
-            return ""
-
-        project = found.get("project")
-
-        return str(project.get("language") or "") if isinstance(project, dict) else ""
+        """`[project] language` of the app's configuration, empty when it names none."""
+        return str(self.spec.project.get("language") or "")
 
     @property
     def architecture(self) -> str | None:

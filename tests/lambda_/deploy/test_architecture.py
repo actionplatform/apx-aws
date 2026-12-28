@@ -39,12 +39,13 @@ class ArchitectureTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def spec(self, language: str, template: str) -> Spec:
-        (self.root / "platform.toml").write_text(
-            f'[project]\nlanguage = "{language}"\n'
-        )
         (self.root / "template.yaml").write_text(template)
         ctx = Context(
-            repo_root=self.root, branch="develop", next_version="1.2.0", stage="dev"
+            repo_root=self.root,
+            branch="develop",
+            next_version="1.2.0",
+            stage="dev",
+            configuration={"project": {"language": language}},
         )
 
         return Spec.of(ctx, Options())

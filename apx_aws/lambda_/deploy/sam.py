@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from action_platform.core.language_runtime import configured, parsed
+from action_platform.core.language_runtime import configured
 
 from apx_aws.lambda_.abc import Sam
 from apx_aws.lambda_.checks.runtime import managed
@@ -23,13 +23,33 @@ PYTHON_RUNTIME = managed(PYTHON.pattern)
 
 
 def python_runtime(spec: Spec) -> str | None:
-    """The Python runtime the build targets: `[project] runtime` in platform.toml, else template.yaml's."""
-    wanted = configured(parsed(spec.files, "platform.toml"))
+    """The Python runtime the build targets: `[project] runtime` of the app's configuration, else template.yaml's."""
+    wanted = configured(spec.context.configuration)
 
     if wanted and PYTHON.fullmatch(wanted):
         return wanted
 
     return PYTHON_RUNTIME(spec)
+
+
+def build_variables(spec: Spec) -> dict[str, str]:
+    """What `ap-build` reads of the app's configuration: its language, its `[build]` table and the Python runtime."""
+    build = spec.context.configuration.get("build") or {}
+    found = {
+        f"AP_BUILD_{key.upper()}": value
+        for key, value in build.items()
+        if isinstance(value, str)
+    }
+    language = spec.template.language
+    runtime = python_runtime(spec)
+
+    if language:
+        found["AP_LANGUAGE"] = language
+
+    if runtime:
+        found["AP_PYTHON"] = runtime.removeprefix("python")
+
+    return found
 
 
 class SamCli(Sam):
@@ -56,12 +76,12 @@ class SamCli(Sam):
         shell.run([*self._sam(), "build"], cwd=self.spec.root, env=env)
 
     def _build_env(self) -> dict[str, str] | None:
-        runtime = python_runtime(self.spec)
+        found = build_variables(self.spec)
 
-        if runtime is None:
+        if not found:
             return self.env
 
-        return {**(self.env or os.environ), "AP_PYTHON": runtime.removeprefix("python")}
+        return {**(self.env or os.environ), **found}
 
     def deploy(self, parameters: dict[str, str] | None = None) -> None:
         """`parameters` reach the template through a short-lived file named after the other overrides, never through the command line."""
