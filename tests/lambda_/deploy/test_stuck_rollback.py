@@ -21,6 +21,19 @@ STUCK = "UPDATE_ROLLBACK_FAILED"
 REFUSED = "User is not authorized to perform: iam:PutRolePermissionsBoundary on resource: role x"
 
 
+HANDED = """Parameters:
+  ApApiUrl:
+    Type: String
+Resources:
+  Api:
+    Type: AWS::Lambda::Function
+    Properties:
+      Environment:
+        Variables:
+          AP_API_URL: !Ref ApApiUrl
+"""
+
+
 def resource(name: str, kind: str, status: str, reason: str = "") -> dict:
     return {
         "LogicalResourceId": name,
@@ -51,6 +64,7 @@ class StuckRollbackTest(unittest.TestCase):
         self.status = STUCK
         self.resources = [ROLE, CANCELLED]
         self.refuse = ""
+        self.live = ""
 
     def run_command(self, args, cwd=None, env=None):
         call = [Path(args[0]).name, *args[1:]]
@@ -69,6 +83,9 @@ class StuckRollbackTest(unittest.TestCase):
         if action == "list-stack-resources":
             return json.dumps({"StackResourceSummaries": self.resources})
 
+        if action == "get-template":
+            return json.dumps({"TemplateBody": self.live})
+
         if action == "wait":
             self.status = "UPDATE_ROLLBACK_COMPLETE"
 
@@ -84,6 +101,21 @@ class StuckRollbackTest(unittest.TestCase):
     def deploy(self):
         with self.tools():
             return LambdaTarget().deploy(self.ctx)
+
+    def apply(self, template: str) -> list[str]:
+        (self.root / "template.yaml").write_text(template)
+        self.live = template
+
+        with self.tools():
+            LambdaTarget().apply_environment(self.ctx, {"AP_API_URL": "https://x"})
+
+        return [call[2] for call in self.calls]
+
+    def observed(self) -> dict:
+        self.ctx.observed = True
+
+        with self.tools():
+            return {c.id: c for c in LambdaTarget().readiness(self.ctx)}
 
     def check(self):
         target = LambdaTarget()
@@ -115,6 +147,24 @@ class StuckRollbackTest(unittest.TestCase):
         self.assertTrue(self.deploy().ok)
         self.assertIn("ApiRole", self.continued()[0])
 
+    def test_a_ci_deploy_finishes_the_rollback_before_the_update(self):
+        actions = self.apply(HANDED)
+
+        self.assertIn("ApiRole", self.continued()[0])
+        self.assertLess(actions.index("wait"), actions.index("update-stack"))
+        self.assertIn("describe-stacks", actions[actions.index("wait") :])
+
+    def test_a_release_without_a_function_still_gets_the_rollback_finished(self):
+        self.apply("Resources: {}\n")
+
+        self.assertEqual(len(self.continued()), 1)
+
+    def test_a_refused_release_leaves_the_rollback_as_it_is(self):
+        with self.assertRaisesRegex(DeployError, "does not declare ApApiUrl"):
+            self.apply("Resources:\n  Api:\n    Type: AWS::Lambda::Function\n")
+
+        self.assertEqual(self.continued(), [])
+
     def test_any_other_stuck_rollback_is_left_alone(self):
         self.resources = [OTHER_ROLE, CANCELLED]
         self.deploy()
@@ -141,6 +191,14 @@ class StuckRollbackTest(unittest.TestCase):
         self.assertTrue(check.ok)
         self.assertEqual(check.severity, "warning")
         self.assertIn("ApiRole", check.detail)
+
+    def test_readiness_of_an_observed_stack_says_how_to_finish_the_rollback(self):
+        check = self.observed()["stack.state"]
+
+        self.assertFalse(check.ok)
+        self.assertNotIn("the deploy finishes", check.detail)
+        self.assertIn("--stack-name shop-dev --resources-to-skip ApiRole", check.fix)
+        self.assertEqual(self.continued(), [])
 
     def test_readiness_still_blocks_any_other_stuck_rollback(self):
         self.resources = [OTHER_ROLE]
