@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.17.1 — 2026-12-28
+
+### Bug Fixes
+- **lambda:** read the app's configuration from the context (#220)
+- **account:** retry a token exchange while STS cannot read the platform's keys (#217) (#218)
+
+### Build
+- **deps:** bump the actions group across 1 directory with 5 updates (#122)
+
 ## v1.17.0 — 2026-12-28
 
 ### Features
