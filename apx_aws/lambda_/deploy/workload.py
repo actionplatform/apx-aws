@@ -48,6 +48,7 @@ RAW = "AWS::Lambda::Function"
 BUILT = Path(".aws-sam") / "build" / "template.yaml"
 PLAIN = {"AP_API_URL"}
 HANDED = "AP_HANDED"
+CODE_HASH = "AutoPublishCodeSha256"
 
 
 def _intrinsic(value: dict) -> bool:
@@ -165,7 +166,7 @@ def unused(template: dict, names: Iterable[str]) -> dict[str, list[str]]:
 
 
 def inject(template: dict, names: Iterable[str]) -> list[str]:
-    """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers. SAM functions also get a random mark, so a deploy that changes only values publishes the version their alias serves."""
+    """`template` with a parameter and a variable of the functions for each of `names` added where absent, an app's own declarations kept; the functions it covers. SAM functions also get a random mark, so a deploy that changes only values publishes the version their alias serves, and lose `AutoPublishCodeSha256`, which would name that version without looking at the environment."""
     found = functions(template)
     names = list(names)
 
@@ -184,10 +185,13 @@ def inject(template: dict, names: Iterable[str]) -> list[str]:
         function["Environment"]["Variables"][HANDED] = secrets.token_hex(8)
 
     for name, kind in found.items():
-        if kind != RAW:
+        properties = _section(template["Resources"][name], "Properties", name)
+
+        if kind == SERVERLESS:
+            properties.pop(CODE_HASH, None)
+
             continue
 
-        properties = _section(template["Resources"][name], "Properties", name)
         _variables(properties, f"{name}.Properties", names)
 
     return sorted(found)
