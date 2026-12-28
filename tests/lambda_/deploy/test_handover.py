@@ -139,7 +139,14 @@ class HandoverTest(unittest.TestCase):
         self.apply()
 
         self.assertEqual(
-            self.actions(), ["describe-stacks", "get-template", "update-stack", "wait"]
+            self.actions(),
+            [
+                "describe-stacks",
+                "describe-stacks",
+                "get-template",
+                "update-stack",
+                "wait",
+            ],
         )
         self.assertEqual(
             [without_template(request) for request in self.requests],

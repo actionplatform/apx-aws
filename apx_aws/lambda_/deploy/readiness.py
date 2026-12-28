@@ -160,6 +160,6 @@ class ReadinessGates:
         parts = self.target.parts(spec, access)
 
         return [
-            StackStateCheck(parts.stack).run(spec),
+            StackStateCheck(parts.stack, recovers=False).run(spec),
             TemplateValidCheck(parts.sam).run(spec),
         ]
