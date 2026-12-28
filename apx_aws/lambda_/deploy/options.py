@@ -1,4 +1,4 @@
-"""What `[deploy]` in platform.toml passes to the target."""
+"""What `[deploy]` in the app's configuration passes to the target."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from action_platform.core.exception import DeployError
 
 @dataclass(frozen=True)
 class Options:
-    """What `[deploy]` in platform.toml passes to the target."""
+    """What `[deploy]` in the app's configuration passes to the target."""
 
     region: str | None = None
     config: str = "samconfig.toml"

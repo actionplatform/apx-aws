@@ -96,7 +96,7 @@ A function with `PackageType: Image` deploys with no configuration: `sam deploy 
 
 ## aws/lambda options
 
-Set under `[deploy]` in `platform.toml`; `function` can also be set per scope under `[deploy.scopes.<scope>]`.
+Set under `[deploy]` in the app's configuration, which the platform keeps; `function` can also be set per scope under `[deploy.scopes.<scope>]`.
 
 | Option | Default | Effect |
 |--------|---------|--------|

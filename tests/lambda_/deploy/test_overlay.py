@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import yaml
 from cookiecutter.main import cookiecutter
 
 from apx_aws.lambda_.deploy.spec import PARAMETERS
@@ -23,7 +24,7 @@ RUNTIMES = {
 
 
 class OverlayTest(unittest.TestCase):
-    def render(self, language: str, runtime: str = "") -> str:
+    def generate(self, language: str, runtime: str = "") -> Path:
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         out = cookiecutter(
@@ -39,7 +40,23 @@ class OverlayTest(unittest.TestCase):
             },
         )
 
-        return (Path(out) / "template.yaml").read_text(encoding="utf-8")
+        return Path(out)
+
+    def render(self, language: str, runtime: str = "") -> str:
+        out = self.generate(language, runtime)
+
+        return (out / "template.yaml").read_text(encoding="utf-8")
+
+    def test_the_build_and_the_workflow_are_told_the_language(self):
+        out = self.generate("kotlin")
+        makefile = (out / "Makefile").read_text(encoding="utf-8")
+        workflow = (out / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
+        steps = yaml.safe_load(workflow)["jobs"]["deploy"]["steps"]
+        setup = next(s for s in steps if "ci-github/setup" in s.get("uses", ""))
+
+        self.assertIn('AP_LANGUAGE="$${AP_LANGUAGE:-kotlin}"', makefile)
+        self.assertEqual(setup["with"], {"language": "kotlin", "install": "false"})
+        self.assertIn("${{ inputs.version || github.ref }}", workflow)
 
     def test_the_index_and_the_overlay_list_the_same_languages(self):
         index = json.loads((OVERLAYS / "index.json").read_text())

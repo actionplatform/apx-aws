@@ -10,12 +10,10 @@ from action_platform.core.context import Check
 from action_platform.core.language_runtime import (
     LANGUAGES,
     configured,
-    parsed,
     version,
 )
 
 from apx_aws.lambda_.abc import Readiness
-from apx_aws.lambda_.checks.template import project_of
 from apx_aws.lambda_.deploy.spec import Spec
 
 
@@ -36,7 +34,7 @@ def self_contained(language: str, runtime: str) -> Callable[[Spec], str | None]:
     provided = managed(r"provided\.al2023")
 
     def found(spec: Spec) -> str | None:
-        if provided(spec) is None or project_of(spec).get("language") != language:
+        if provided(spec) is None or spec.project.get("language") != language:
             return None
 
         return runtime
@@ -66,7 +64,7 @@ class RuntimeCheck(Readiness):
     id = "runtime"
 
     def run(self, spec: Spec) -> Check | None:
-        wanted = configured(parsed(spec.files, "platform.toml"))
+        wanted = configured(spec.context.configuration)
 
         if wanted is not None:
             return self.pinned(spec, wanted)
@@ -89,7 +87,7 @@ class RuntimeCheck(Readiness):
         return Check(
             check,
             False,
-            f"template.yaml runs {have or 'no Runtime'}, but platform.toml's [project] runtime is {wanted}",
+            f"template.yaml runs {have or 'no Runtime'}, but the app's [project] runtime is {wanted}",
             fix=f"change the runtime from the app's Settings › Runtime, which rewrites template.yaml, or set `Runtime: {wanted}` in it",
         )
 

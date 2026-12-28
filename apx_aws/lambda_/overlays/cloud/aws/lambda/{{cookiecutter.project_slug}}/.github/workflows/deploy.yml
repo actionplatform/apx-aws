@@ -1,4 +1,4 @@
-name: Deploy
+{% raw %}name: Deploy
 
 on:
   workflow_dispatch:
@@ -55,6 +55,7 @@ jobs:
       - uses: actionplatform/ci-github/setup@v1
         if: steps.gate.outputs.ready == 'true'
         with:
+          language: {% endraw %}{{ cookiecutter.language }}{% raw %}
           install: "false"
 
       - uses: actions/setup-python@v6
@@ -75,4 +76,4 @@ jobs:
             --no-confirm-changeset --no-fail-on-empty-changeset \
             --parameter-overrides \
               DomainName=${{ vars.DOMAIN_NAME }} \
-              DomainCertificateArn=${{ secrets.DOMAIN_CERTIFICATE_ARN }}
+              DomainCertificateArn=${{ secrets.DOMAIN_CERTIFICATE_ARN }}{% endraw %}

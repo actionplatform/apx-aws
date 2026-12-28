@@ -7,7 +7,6 @@ from unittest import mock
 from apx_aws.lambda_.deploy import sam
 from apx_aws.lambda_.deploy.sam import SamCli
 from apx_aws.shared.runtime import shell
-from apx_aws.shared.runtime.files import Disk
 
 
 class BuildTest(unittest.TestCase):
@@ -19,6 +18,7 @@ class BuildTest(unittest.TestCase):
         self.calls: list[list[str]] = []
         self.envs: list[dict[str, str] | None] = []
         self.template = "      Runtime: nodejs26.x\n"
+        self.configuration: dict = {}
 
     def build(self, tools: dict[str, str], env=None) -> list[str]:
         def run(args, cwd=None, env=None):
@@ -35,8 +35,13 @@ class BuildTest(unittest.TestCase):
             SamCli(
                 SimpleNamespace(
                     root=self.root,
-                    template=SimpleNamespace(text=self.template),
-                    files=Disk(self.root),
+                    template=SimpleNamespace(
+                        text=self.template,
+                        language=self.configuration.get("project", {}).get(
+                            "language", ""
+                        ),
+                    ),
+                    context=SimpleNamespace(configuration=self.configuration),
                 ),
                 SimpleNamespace(env=env),
             ).build()
@@ -78,15 +83,31 @@ class BuildTest(unittest.TestCase):
 
         self.assertEqual(self.envs[0], {"AP_PYTHON": "3.13"})
 
-    def test_the_platform_toml_runtime_comes_before_the_template(self):
+    def test_the_configured_runtime_comes_before_the_template(self):
         self.template = "      Runtime: python3.13\n"
-        (self.root / "platform.toml").write_text(
-            '[project]\nruntime = "python3.12"\n', encoding="utf-8"
-        )
+        self.configuration = {"project": {"runtime": "python3.12"}}
 
         self.build({"make": "/usr/bin/make"}, env={"AWS_REGION": "us-east-1"})
 
         self.assertEqual(self.envs[0], {"AWS_REGION": "us-east-1", "AP_PYTHON": "3.12"})
+
+    def test_ap_build_is_handed_the_language_and_the_build_table(self):
+        self.configuration = {
+            "project": {"language": "go"},
+            "build": {"main": "./cmd/api", "test": "", "retries": 2},
+        }
+
+        self.build({"make": "/usr/bin/make"}, env={"AWS_REGION": "us-east-1"})
+
+        self.assertEqual(
+            self.envs[0],
+            {
+                "AWS_REGION": "us-east-1",
+                "AP_LANGUAGE": "go",
+                "AP_BUILD_MAIN": "./cmd/api",
+                "AP_BUILD_TEST": "",
+            },
+        )
 
     def test_other_runtimes_keep_the_env_as_given(self):
         self.build({"make": "/usr/bin/make"})

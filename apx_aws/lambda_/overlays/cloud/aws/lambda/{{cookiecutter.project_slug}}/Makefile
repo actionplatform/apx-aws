@@ -2,4 +2,4 @@
 # (bootstrap for Go) for the Lambda Web Adapter — the same recipe for every language.
 
 build-ApiFunction:
-	AP_ARTIFACTS="$(ARTIFACTS_DIR)" ap-build package
+	AP_ARTIFACTS="$(ARTIFACTS_DIR)" AP_LANGUAGE="$${AP_LANGUAGE:-{{ cookiecutter.language }}}" ap-build package

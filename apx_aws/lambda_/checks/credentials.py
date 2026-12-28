@@ -26,7 +26,7 @@ class RegionCheck(Readiness):
             self.id,
             False,
             "no AWS region: none under [deploy], none in samconfig.toml and no default region on the AWS Lambda connection",
-            fix='set `region = "<aws-region>"` under [deploy] in platform.toml, or the default region in the AWS Lambda plugin',
+            fix='set `region = "<aws-region>"` under [deploy] in the configuration of the app, or the default region in the AWS Lambda plugin',
         )
 
 

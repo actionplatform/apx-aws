@@ -8,7 +8,6 @@ from typing import Any
 
 from action_platform.core.context import Check
 from action_platform.core.exception import DeployError
-from action_platform.core.language_runtime import parsed
 
 from apx_aws.lambda_.abc import Readiness, Sam
 from apx_aws.lambda_.deploy import architecture, native
@@ -30,16 +29,9 @@ ALIAS_FIX = (
 )
 
 
-def project_of(spec: Spec) -> dict[str, Any]:
-    """The `[project]` table of the app's platform.toml, empty when there is none."""
-    project = parsed(spec.files, "platform.toml").get("project")
-
-    return project if isinstance(project, dict) else {}
-
-
 def excluded(spec: Spec) -> str | None:
     """Why this app cannot run on aws/lambda, from its language, a Node lockfile's native addons or the overlay's `excludes`, or None."""
-    project = project_of(spec)
+    project = spec.project
     language = str(project.get("language") or "")
 
     if language in UNSUPPORTED:
