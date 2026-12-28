@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.17.0 — 2026-12-28
+
+### Features
+- **rds:** offer public databases and join Lambda to private ones (#203) (#211)
+
+### Bug Fixes
+- **lambda:** publish a version on every deploy that hands variables (#212) (#213)
+- **lambda:** hand every variable of a deploy to the function (#204) (#207)
+
 ## v1.16.0 — 2026-12-27
 
 ### Features
