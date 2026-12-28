@@ -1,6 +1,6 @@
 [project]
 name = "apx-aws"
-version = "1.17.1"
+version = "1.18.0"
 description = "AWS for Action Platform: the aws/lambda and aws/amplify deploy targets, the aws-ssm and aws-secrets-manager secrets backends and the aws-rds database provider."
 readme = "README.md"
 license = "Apache-2.0"
