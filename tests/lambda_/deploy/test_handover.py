@@ -1,6 +1,7 @@
 """`apply_environment` drives `aws` alone; here it is a fake that keeps what each request file held."""
 
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -247,8 +248,10 @@ class HandoverTest(unittest.TestCase):
         self.apply()
 
         self.assertNotIn(TOKEN, json.dumps(self.calls))
-        self.assertEqual(self.modes, [0o600])
         self.assertFalse(self.files[0].exists())
+
+        if os.name == "posix":
+            self.assertEqual(self.modes, [0o600])
 
 
 if __name__ == "__main__":
