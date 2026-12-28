@@ -215,6 +215,13 @@ apx_aws/
 
 Nothing to configure. Every deploy the platform runs hands the function `AP_RUNTIME_TOKEN` and `AP_API_URL`, and `DATABASE_URL` when the scope has a database: after `sam build` the target adds the parameters `ApRuntimeToken` (`NoEcho`) and `ApApiUrl`, a `NoEcho` one named `ApEnv…` for each other variable, and the environment variables to the built template (never to the tracked `template.yaml`), and `sam deploy` reads the values from a private file removed after the deploy, never from the command line. SAM functions also get `AP_HANDED`, a random mark, so each deploy publishes the version their alias serves with the values it handed. A template that already declares them keeps its own. Needs SAM CLI 1.157 or later.
 
+A target that a CI job deploys (`run_by` other than `platform`) is the exception. Before the job starts, the target updates the scope's live template with the same parameters, variables and mark, every other parameter kept; the job's `sam deploy` then keeps the previous value of those its template declares. It needs:
+
+- `ApRuntimeToken` and `ApApiUrl` declared in the release's `template.yaml` and referenced in the functions' environment as `AP_RUNTIME_TOKEN` and `AP_API_URL`, and the same for the `ApEnv…` parameter of any other variable (the refusal names it); a release without them is refused, because its `sam deploy` would drop the values;
+- a live template of at most 51,200 bytes, the size CloudFormation takes inline;
+- a stack that already exists: the job creates it once, before the app enables platform secrets;
+- an AWS identity that may update that stack and its resources: `role_arn` on the target, or the connected account, whose role reaches only the stacks named `ap-<org>--<app>--<scope>`.
+
 ## Development
 
 ```bash
