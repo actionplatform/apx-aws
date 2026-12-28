@@ -41,19 +41,10 @@ DECLARED = BARE.replace(
 Resources:""",
 )
 NO_FUNCTION = "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"
-VERSIONED = """Resources:
-  Api:
-    Type: AWS::Lambda::Function
-  ApiVersion:
+VERSION = """  ApiVersion:
     Type: AWS::Lambda::Version
     Properties:
       FunctionName: !Ref Api
-  Live:
-    Type: AWS::Lambda::Alias
-    Properties:
-      Name: live
-      FunctionName: !Ref Api
-      FunctionVersion: !GetAtt ApiVersion.Version
 """
 TOKEN = "apsr_s3cr3t-value"
 URL = "https://platform.example.com"
@@ -71,8 +62,8 @@ def without_template(request: dict) -> dict:
 
 
 def aliased(served: str) -> str:
-    """The live template with an alias that serves `served`."""
-    return f"""{BARE}  Live:
+    """The release with an alias that serves `served`."""
+    return f"""{DECLARED}  Live:
     Type: AWS::Lambda::Alias
     Properties:
       Name: live
@@ -251,25 +242,44 @@ class HandoverTest(unittest.TestCase):
         with self.assertRaisesRegex(DeployError, "has no Lambda function"):
             self.apply(parameters=("Stage",), live=NO_FUNCTION)
 
-    def test_a_live_template_that_publishes_its_own_versions_is_refused(self):
-        with self.assertRaisesRegex(DeployError, "by itself \\(ApiVersion\\)"):
-            self.apply(live=VERSIONED)
+    def test_a_version_the_release_keeps_is_refused(self):
+        with self.assertRaisesRegex(DeployError, "keeps ApiVersion on a Lambda"):
+            self.apply(release=DECLARED + VERSION, live=BARE + VERSION)
 
         self.assertNotIn("update-stack", self.actions())
 
+    def test_a_release_that_publishes_another_version_is_accepted(self):
+        renamed = VERSION.replace("ApiVersion", "ApiVersion2")
+
+        for release in (DECLARED, DECLARED + renamed):
+            with self.subTest(release):
+                self.apply(release=release, live=BARE + VERSION)
+
+        self.assertEqual(len(self.requests), 2)
+
     def test_an_alias_fixed_on_a_version_is_refused(self):
-        for served in ("'3'", "3", "!Ref Stage"):
+        for served in (
+            "'3'",
+            "3",
+            "!Ref Stage",
+            '!Sub "${Stage}"',
+            "!If [Pin, '3', !GetAtt Api.Version.Version]",
+        ):
             with self.subTest(served), self.assertRaisesRegex(DeployError, "Live"):
-                self.apply(live=aliased(served))
+                self.apply(release=aliased(served))
 
         self.assertNotIn("update-stack", self.actions())
 
     def test_an_alias_that_follows_the_function_is_kept(self):
-        for served in ("$LATEST", "!GetAtt Api.Version.Version"):
+        for served in (
+            "$LATEST",
+            "!GetAtt Api.Version.Version",
+            "!If [Pin, $LATEST, !GetAtt Api.Version.Version]",
+        ):
             with self.subTest(served):
-                self.apply(live=aliased(served))
+                self.apply(release=aliased(served))
 
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 3)
 
     def test_a_release_without_a_function_updates_nothing(self):
         self.apply(release=NO_FUNCTION)

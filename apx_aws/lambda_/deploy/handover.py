@@ -38,7 +38,9 @@ class Handover:
                 f"aws/lambda cannot hand the function the platform's variables: {e}"
             ) from None
 
-        if not self._released(variables):
+        release = self._parsed(self.spec.template.text)
+
+        if not self._released(release, variables):
             emit(f"aws/lambda: {TEMPLATE} has no Lambda function to hand variables to")
 
             return
@@ -64,7 +66,7 @@ class Handover:
             "StackName": stack,
             "Parameters": [*kept, *handed],
             "Capabilities": sorted({*described.get("Capabilities", []), AUTO_EXPAND}),
-            "TemplateBody": self._wired(variables),
+            "TemplateBody": self._wired(release, variables),
         }
 
         with request_file(request) as source:
@@ -78,10 +80,8 @@ class Handover:
 
         self._aws("wait", "stack-update-complete", "--stack-name", stack)
 
-    def _released(self, variables: dict[str, str]) -> bool:
+    def _released(self, template: dict, variables: dict[str, str]) -> bool:
         """Whether the release has a function to hand `variables` to; refused when its template does not declare their parameters, since the job's `sam deploy` would drop them."""
-        template = self._parsed(self.spec.template.text)
-
         if not workload.functions(template):
             return False
 
@@ -99,7 +99,7 @@ class Handover:
 
         return True
 
-    def _wired(self, names: Iterable[str]) -> str:
+    def _wired(self, release: dict, names: Iterable[str]) -> str:
         """The live template with the parameters, the variables and a new mark, so the update publishes the version the alias serves."""
         body = self._aws(
             "get-template",
@@ -122,11 +122,11 @@ class Handover:
                 f"stack {self.spec.stack} has no Lambda function to hand the platform's variables to"
             )
 
-        pinned = workload.pinned(template)
+        pinned = workload.pinned(release, template)
 
         if pinned:
             raise DeployError(
-                f"stack {self.spec.stack} publishes its Lambda versions by itself ({', '.join(pinned)}), so they would keep serving the old variables: use AWS::Serverless::Function with AutoPublishAlias instead of those resources"
+                f"{TEMPLATE} keeps {', '.join(pinned)} on a Lambda version published before, so {self.spec.stack} would go on serving the old variables: use AWS::Serverless::Function with AutoPublishAlias instead of those resources, or publish the version under a new logical id"
             )
 
         text = json.dumps(template, default=str, separators=(",", ":"))

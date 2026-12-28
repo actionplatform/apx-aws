@@ -135,27 +135,45 @@ def inject(template: dict, names: Iterable[str]) -> list[str]:
     return sorted(found)
 
 
-def _fixed(alias: dict, template: dict) -> bool:
-    """Whether `alias` serves a version named by a number or a parameter, which no update of the function moves."""
-    served = (alias.get("Properties") or {}).get("FunctionVersion")
+def _follows(served: object, parameters: dict) -> bool:
+    """Whether an alias that serves `served` moves with the function: `$LATEST`, or a version some resource of the template publishes."""
+    if not isinstance(served, dict):
+        return served == LATEST
 
-    if isinstance(served, dict):
-        return served.get("Ref") in (template.get("Parameters") or {})
+    if "Fn::GetAtt" in served:
+        return True
 
-    return served != LATEST
+    if "Ref" in served:
+        return served["Ref"] not in parameters
 
+    branches = served.get("Fn::If")
 
-def pinned(template: dict) -> list[str]:
-    """The versions the template publishes by itself and the aliases fixed on one: what they serve keeps the variables it was published with, whatever the function gets."""
-    return sorted(
-        name
-        for name, resource in template["Resources"].items()
-        if isinstance(resource, dict)
-        and (
-            resource.get("Type") == VERSION
-            or (resource.get("Type") == ALIAS and _fixed(resource, template))
-        )
+    return isinstance(branches, list) and all(
+        _follows(branch, parameters) for branch in branches[1:]
     )
+
+
+def _of_type(template: dict, kind: str) -> dict[str, dict]:
+    resources = template.get("Resources") or {}
+
+    return {
+        name: resource.get("Properties") or {}
+        for name, resource in resources.items()
+        if isinstance(resource, dict) and resource.get("Type") == kind
+    }
+
+
+def pinned(release: dict, live: dict) -> list[str]:
+    """What keeps serving the old variables after `release` is deployed over `live`: a version both publish under one logical id, which CloudFormation leaves as it is, and an alias fixed on a version."""
+    parameters = release.get("Parameters") or {}
+    kept = _of_type(release, VERSION).keys() & _of_type(live, VERSION).keys()
+    fixed = {
+        name
+        for name, alias in _of_type(release, ALIAS).items()
+        if not _follows(alias.get("FunctionVersion"), parameters)
+    }
+
+    return sorted(kept | fixed)
 
 
 def patch(path: Path, names: Iterable[str]) -> list[str]:
