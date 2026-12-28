@@ -6,14 +6,16 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from action_platform.abc.network import Network, Origin
-from action_platform.core.context import Context
+from action_platform.core.context import Check, Context
 from action_platform.core.exception import DeployError
 from samcli.yamlhelper import yaml_parse
 from samtranslator.translator.transform import transform
 
 from apx_aws.amplify.deploy.target import AmplifyTarget
+from apx_aws.lambda_.checks.network import NetworkCheck
 from apx_aws.lambda_.checks.permissions import statements_of
 from apx_aws.lambda_.deploy import network, workload
+from apx_aws.lambda_.deploy.readiness import ReadinessGates
 from apx_aws.lambda_.deploy.target import LambdaTarget
 from apx_aws.shared.runtime import health, shell
 
@@ -381,6 +383,45 @@ class DeployTest(unittest.TestCase):
                 self.assertEqual(
                     (list(network.DEPLOYER_ACTIONS), ["*"]) in wanted, simulated
                 )
+
+    def test_readiness_warns_about_a_vpc_in_another_region(self):
+        for found, answered in (
+            (None, None),
+            (Network("other", "sa-east-1"), None),
+            (Network("aws-vpc", "us-east-1"), (True, "error")),
+            (Network("aws-vpc", "sa-east-1"), (False, "warning")),
+        ):
+            ctx = Context(
+                repo_root=self.root,
+                branch="develop",
+                next_version="1.2.0",
+                stage="dev",
+                network=found,
+            )
+            check = NetworkCheck().run(LambdaTarget().spec(ctx))
+
+            with self.subTest(found):
+                self.assertEqual(check and (check.ok, check.severity), answered)
+
+    def test_the_warning_does_not_stop_the_checks_after_it(self):
+        ctx = Context(
+            repo_root=self.root,
+            branch="develop",
+            next_version="1.2.0",
+            stage="dev",
+            network=Network("aws-vpc", "sa-east-1"),
+        )
+
+        with mock.patch(
+            "apx_aws.lambda_.checks.tooling.ToolCheck.run",
+            return_value=Check("tool.x", True, "installed"),
+        ):
+            checks, passed = ReadinessGates(LambdaTarget())._static(
+                LambdaTarget().spec(ctx)
+            )
+
+        self.assertTrue(passed)
+        self.assertIn("aws.network", [check.id for check in checks])
 
     def test_a_network_of_another_kind_is_not_joined(self):
         self.deploy(Network("other"))

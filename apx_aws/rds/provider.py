@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from action_platform.abc.network import Origin
+from action_platform.abc.network import Network, Origin
 from action_platform.database_provider import (
     Access,
     DatabaseInfo,
@@ -27,7 +27,7 @@ from apx_aws.rds.naming import identifier_of, tags_of
 from apx_aws.rds.network import move_of, placed, reach_of
 from apx_aws.rds.session import AssumedRole, Identity, MakeClient, boto3_client
 from apx_aws.rds.settings import RdsSettings
-from apx_aws.rds.state import DELETING, info_of
+from apx_aws.rds.state import DELETING, KIND, info_of
 from apx_aws.shared.naming.labels import MANAGED_BY, TAG
 
 VERSION = re.compile(r"(\d+)(\.\d+)?")
@@ -72,6 +72,15 @@ class RdsProvider(DatabaseProvider):
             return "private"
 
         return super().preferred(origins)
+
+    def planned_network(
+        self, access: Access, options: Mapping[str, str]
+    ) -> Network | None:
+        """The VPC a private database is going to be in, known by its region only; None for a public one."""
+        if access != "private":
+            return None
+
+        return Network(KIND, self._parsed(access, options).region)
 
     def settings_of(self, spec: DatabaseSpec) -> RdsSettings:
         """The database's own options; one created before it kept any reads them from the connection. A public one has no network of its own."""
@@ -131,9 +140,37 @@ class RdsProvider(DatabaseProvider):
         found = self.instances_of(spec).find(name)
 
         if found is None:
-            return DatabaseInfo(
-                name, "error", tls=True, detail=f"RDS has no instance {name}"
-            )
+            return self._missing(name)
+
+        return info_of(found, self.settings_of(spec).region)
+
+    @staticmethod
+    def _missing(name: str) -> DatabaseInfo:
+        return DatabaseInfo(
+            name, "error", tls=True, detail=f"RDS has no instance {name}"
+        )
+
+    def narrow(self, spec: DatabaseSpec) -> DatabaseInfo | None:
+        """Close the database's own group to the addresses of `spec`; None when there is nothing the platform may close."""
+        if spec.access != "public" or not spec.sources:
+            return None
+
+        blocks = blocks_of(spec.sources)
+        name = self.name_of(spec)
+        found = self.instances_of(spec).find(name)
+
+        if found is None:
+            return self._missing(name)
+
+        managed(found, name)
+        groups = self.groups_of(spec)
+        own = groups.own(name)
+
+        if not own:
+            return None
+
+        for group in own:
+            groups.narrow(group, blocks)
 
         return info_of(found, self.settings_of(spec).region)
 

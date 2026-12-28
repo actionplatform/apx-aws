@@ -226,6 +226,13 @@ class ProviderCase(unittest.TestCase):
             {"GroupId": GROUP, "IpPermissions": [rule(**sources)]},
         )
 
+    def revokes(self, **sources: Any) -> None:
+        self.ec2.add_response(
+            "revoke_security_group_ingress",
+            {},
+            {"GroupId": GROUP, "IpPermissions": [rule(**sources)]},
+        )
+
     def drops_group(self) -> None:
         self.ec2.add_response("delete_security_group", {}, {"GroupId": GROUP})
 
@@ -882,6 +889,92 @@ class DeleteOwnGroupTest(ProviderCase):
         self.provider.delete(SPEC)
 
 
+class NarrowTest(ProviderCase):
+    FIXED = {"IpRanges": [{"CidrIp": "203.0.113.7/32"}]}
+    NARROWED = spec(access="public", sources=("203.0.113.7",), external_ref=NAME)
+
+    def test_the_fixed_addresses_get_in_before_the_rest_is_closed(self):
+        self.assumes()
+        self.finds(instance(PubliclyAccessible=True))
+        self.finds_groups(group(rule(**ANYWHERE)), vpc="")
+        self.allows(**self.FIXED)
+        self.revokes(**ANYWHERE)
+
+        found = self.provider.narrow(self.NARROWED)
+
+        self.assertEqual((found.external_ref, found.state), (NAME, "ready"))
+
+    def test_a_refused_address_leaves_the_group_open(self):
+        self.assumes()
+        self.finds(instance(PubliclyAccessible=True))
+        self.finds_groups(group(rule(**ANYWHERE)), vpc="")
+        self.ec2.add_client_error("authorize_security_group_ingress", "RulesPerLimit")
+
+        with self.assertRaisesRegex(DatabaseProviderError, "RulesPerLimit"):
+            self.provider.narrow(self.NARROWED)
+
+    def test_only_the_rules_open_to_any_address_go(self):
+        office = {"IpRanges": [{"CidrIp": "198.51.100.0/24"}]}
+        other = {**rule(**ANYWHERE), "FromPort": 22, "ToPort": 22}
+        self.assumes()
+        self.finds(instance(PubliclyAccessible=True))
+        self.finds_groups(
+            group(rule(**ANYWHERE), rule(**office), rule(**self.FIXED), other), vpc=""
+        )
+        self.revokes(**ANYWHERE)
+
+        self.provider.narrow(self.NARROWED)
+
+    def test_a_group_already_closed_is_not_written(self):
+        self.assumes()
+        self.finds(instance(PubliclyAccessible=True))
+        self.finds_groups(group(rule(**self.FIXED)), vpc="")
+
+        self.assertEqual(self.provider.narrow(self.NARROWED).state, "ready")
+
+    def test_a_group_someone_else_made_is_left_alone(self):
+        self.assumes()
+        self.finds(instance(PubliclyAccessible=True))
+        self.finds_groups(group(rule(**ANYWHERE), Tags=[]), vpc="")
+
+        self.assertIsNone(self.provider.narrow(self.NARROWED))
+
+    def test_a_role_from_before_says_to_connect_again(self):
+        self.assumes()
+        self.finds(instance(PubliclyAccessible=True))
+        self.finds_groups(group(rule(**ANYWHERE), rule(**self.FIXED)), vpc="")
+        self.ec2.add_client_error(
+            "revoke_security_group_ingress", "UnauthorizedOperation"
+        )
+
+        with self.assertRaisesRegex(DatabaseProviderError, "Connect AWS"):
+            self.provider.narrow(self.NARROWED)
+
+    def test_an_instance_that_is_gone_is_an_error(self):
+        self.assumes()
+        self.finds(None)
+
+        self.assertEqual(self.provider.narrow(self.NARROWED).state, "error")
+
+    def test_a_private_one_or_no_address_closes_nothing(self):
+        self.assertIsNone(self.provider.narrow(spec(sources=("203.0.113.7",))))
+        self.assertIsNone(self.provider.narrow(spec(access="public")))
+
+
+class PlannedNetworkTest(unittest.TestCase):
+    def test_only_a_private_one_is_going_to_have_a_network(self):
+        provider = RdsProvider({"account": ACCOUNT, "region": "eu-west-1"})
+
+        self.assertIsNone(provider.planned_network("public", {}))
+        self.assertEqual(
+            provider.planned_network("private", {}), Network("aws-vpc", "eu-west-1")
+        )
+        self.assertEqual(
+            provider.planned_network("private", {"region": "sa-east-1"}).region,
+            "sa-east-1",
+        )
+
+
 class ReachTest(unittest.TestCase):
     LAMBDA = Origin("aws/lambda", joins="aws-vpc")
     AMPLIFY = Origin("aws/amplify")
@@ -1078,6 +1171,7 @@ class ConnectTemplateTest(unittest.TestCase):
                 "ec2:CreateTags",
                 "ec2:AuthorizeSecurityGroupIngress",
                 "ec2:DeleteSecurityGroup",
+                "ec2:RevokeSecurityGroupIngress",
             },
         )
         self.assertEqual(
@@ -1103,7 +1197,7 @@ class ConnectTemplateTest(unittest.TestCase):
         self.assertEqual(
             tagged, {"StringEquals": {"ec2:CreateAction": "CreateSecurityGroup"}}
         )
-        self.assertEqual(self.version, "3")
+        self.assertEqual(self.version, "4")
 
     def test_no_action_is_a_wildcard_and_writes_stay_on_own_names(self):
         for sid, statement in self.statements.items():
